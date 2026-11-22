@@ -17,3 +17,6 @@ bin/
 # OS artifacts
 Thumbs.db
 [Dd]esktop.ini
+
+# Local investigation notes and scratch data
+work/

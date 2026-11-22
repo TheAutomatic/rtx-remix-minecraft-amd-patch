@@ -26,7 +26,7 @@ First, install Minecraft Java Edition 1.21.1 and the official **RTX Remix for Mi
 #### Option 1 (Recommended): One-Click Installer ([dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project))
 
 1. Download and open [dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project) (**OptiScaler NR Launcher**), then select **NVIDIA RTX Remix for Minecraft** on the left (PrismLauncher instances are detected automatically, or add your `.minecraft` folder manually).
-2. Enable **OpenRR** and click install/update: the launcher automatically backs up NVIDIA's original `remixbridge.dll` for clean uninstall, deploys this patched `remixbridge.dll`, [OptiScaler](https://github.com/optiscaler/OptiScaler), and the full [OpenRR-ASI](https://github.com/TheAutomatic/OpenRR-ASI) AMD Ray Reconstruction plugin package, and enables `VulkanExtensionSpoofing = true` and `LoadAsiPlugins = true`.
+2. Enable **OpenRR** and click install/update: the launcher automatically backs up NVIDIA's original `remixbridge.dll` for clean uninstall, deploys this patched `remixbridge.dll`, [OptiScaler](https://github.com/optiscaler/OptiScaler), and the full [OpenRR-ASI](https://github.com/TheAutomatic/OpenRR-ASI) AMD Ray Reconstruction plugin package, and enables `Vulkan = true`, `VulkanExtensionSpoofing = true`, and `LoadAsiPlugins = true`.
 3. Launch Minecraft and enable **Ray Reconstruction** in the RTX Remix graphics settings so Wave32 Sparse Rendering (~2× FPS) activates.
 
 ![OptiScaler NR Launcher - RTX Remix for Minecraft](docs/assets/mc-launcher.png)
@@ -41,6 +41,7 @@ First, install Minecraft Java Edition 1.21.1 and the official **RTX Remix for Mi
    ```text
    <instance>/.minecraft/
    ├── user.conf                          # Optional: recommended RX 9070 XT raytrace modes (below)
+   ├── dxvk.conf                          # Optional: d3d9.maxFrameLatency = 1 for lower latency
    ├── options.txt                        # Optional: fullscreen:true for native fullscreen
    └── remix-sdk/
        ├── d3d9.dll                       # Official DXVK-Remix runtime (unmodified)
@@ -61,12 +62,13 @@ First, install Minecraft Java Edition 1.21.1 and the official **RTX Remix for Mi
 3. In `remix-sdk/OptiScaler.ini`, ensure the following required keys are set:
    ```ini
    [Spoofing]
+   Vulkan = true
    VulkanExtensionSpoofing = true
 
    [Plugins]
    LoadAsiPlugins = true
    ```
-   *(Since OpenRR takes over both ray reconstruction and upscaling directly in Vulkan, `VulkanUpscaler` does not need to be forced; only set `[Upscalers] VulkanUpscaler` manually if you disable Ray Reconstruction and want standard upscaling fallback).*
+   *(`Vulkan = true` presents Vendor ID `0x10de` to `dxvk-remix` at zero FPS cost so it avoids AMD vendor-ID gates such as `Neural Radiance Cache: not supported` and default AMD fallback paths; `VulkanExtensionSpoofing = true` unlocks DLSS / Ray Reconstruction in Remix; `LoadAsiPlugins = true` loads OpenRR-ASI. Since OpenRR takes over both ray reconstruction and upscaling directly in Vulkan, `VulkanUpscaler` does not need to be forced unless you disable Ray Reconstruction).*
 
 #### Recommended RX 9070 XT (RDNA4) `user.conf` Tuning
 
@@ -179,7 +181,7 @@ cmake --build . --config Release
 #### 方式一（推荐）：使用安装器一键部署（[dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project)）
 
 1. 下载并打开 [dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project)（**OptiScaler NR Launcher**），在左侧列表选择 **NVIDIA RTX Remix for Minecraft**（自动识别 PrismLauncher 实例，也可手动添加 `.minecraft` 目录）。
-2. 勾选 **OpenRR** 后点击安装 / 更新：启动器会自动备份原版 `remixbridge.dll`、部署本仓库适配版 `remixbridge.dll`、[OptiScaler](https://github.com/optiscaler/OptiScaler) 与完整的 [OpenRR-ASI](https://github.com/TheAutomatic/OpenRR-ASI) AMD 光线重建插件包，并自动配置好 `VulkanExtensionSpoofing = true` 与 `LoadAsiPlugins = true`。
+2. 勾选 **OpenRR** 后点击安装 / 更新：启动器会自动备份原版 `remixbridge.dll`、部署本仓库适配版 `remixbridge.dll`、[OptiScaler](https://github.com/optiscaler/OptiScaler) 与完整的 [OpenRR-ASI](https://github.com/TheAutomatic/OpenRR-ASI) AMD 光线重建插件包，并自动配置好 `Vulkan = true`、`VulkanExtensionSpoofing = true` 与 `LoadAsiPlugins = true`。
 3. 启动游戏后在 RTX Remix 画质设置中确认开启**光线重建（Ray Reconstruction）**，即可自动激活 Wave32 稀疏光追。
 
 ![OptiScaler NR Launcher - RTX Remix for Minecraft](docs/assets/mc-launcher.png)
@@ -194,6 +196,7 @@ cmake --build . --config Release
    ```text
    <实例目录>/.minecraft/
    ├── user.conf                          # 可选：写入下文 RX 9070 XT 推荐光追管线配置
+   ├── dxvk.conf                          # 可选：写入 d3d9.maxFrameLatency = 1 降低输入延迟
    ├── options.txt                        # 可选：fullscreen:true 确保原生全屏
    └── remix-sdk/
        ├── d3d9.dll                       # 官方原版 DXVK-Remix 渲染器（无需修改）
@@ -214,12 +217,13 @@ cmake --build . --config Release
 3. 编辑 `remix-sdk/OptiScaler.ini`，确认包含以下核心配置：
    ```ini
    [Spoofing]
+   Vulkan = true
    VulkanExtensionSpoofing = true
 
    [Plugins]
    LoadAsiPlugins = true
    ```
-   *(说明：`VulkanExtensionSpoofing = true` 用于向 RTX Remix 暴露所需 Vulkan 扩展并解锁菜单中的 DLSS / 光线重建；`LoadAsiPlugins = true` 用于加载 OpenRR-ASI。开启 OpenRR 时超分与降噪已由 OpenRR 全权接管，无需强制配置 `VulkanUpscaler`；仅当手动关闭光线重建、想退回普通超分时才需自行指定 `VulkanUpscaler`)*。
+   *(说明：`Vulkan = true` 可在零帧率损失下让 `dxvk-remix` 按 `0x10de` 路径运行，避开针对 AMD `0x1002` 厂商 ID 的门禁（如 `Neural Radiance Cache: not supported`、默认降级路径与按厂商限制的预热逻辑）；`VulkanExtensionSpoofing = true` 用于暴露所需 Vulkan 扩展并解锁菜单中的 DLSS / 光线重建；`LoadAsiPlugins = true` 用于加载 OpenRR-ASI。开启 OpenRR 时超分与降噪已由 OpenRR 全权接管，无需强制配置 `VulkanUpscaler`；仅当手动关闭光线重建、想退回普通超分时才需自行指定 `VulkanUpscaler`)*。
 
 #### RX 9070 XT（RDNA4）推荐 `user.conf` 光追管线配置
 
