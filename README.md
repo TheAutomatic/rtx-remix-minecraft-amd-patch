@@ -82,6 +82,19 @@ rtx.renderPassIntegrateIndirectRaytraceMode = 2
 - `rtx.raytraceModePreset = 0` (`Custom`) is required so `Auto` does not overwrite the three per-pass modes.
 - Full benchmark data, frame-time breakdown, and pitfalls (e.g., avoid `rtx.graphicsPreset = 0` Ultra + `quality = 0.5` or `enableSparseVolumetricsPrimaryHit/Miss = True`) are documented in [docs/raytrace-mode-benchmark-9070xt.md](docs/raytrace-mode-benchmark-9070xt.md).
 
+#### Recommended Frame-Pacing & Low-Latency Tuning (`dxvk.conf` + Windows HAGS)
+
+Verified with PresentMon 2.5.1 (60 s fullscreen captures) and Radeon GPU Profiler (5 Vulkan captures / 29 frames) on RX 9070 XT under heavy ~41 FPS path-traced scenes:
+
+1. **Set `d3d9.maxFrameLatency = 1` in `<instance>/.minecraft/dxvk.conf`**:
+   ```ini
+   d3d9.maxFrameLatency = 1
+   ```
+   Cuts end-to-end display latency (`MsUntilDisplayed`) by **`-18.7 ms`** (`47.36 ms → 28.65 ms`) and flattens CPU submission cadence at **zero FPS loss**.
+2. **Disable Windows HAGS** (*Windows Settings → System → Display → Graphics → Default graphics settings → Hardware-accelerated GPU scheduling: **Off***, then reboot):
+   - Under heavy `~25 ms` path-traced Vulkan command buffers on RDNA4, RGP confirms constant GPU execution (`±0.3 ms` frame-to-frame), yet Windows HAGS causes display flips to block every other frame into an alternating `~14.9 / 34.2 ms` sawtooth.
+   - Turning HAGS **Off** (combined with `d3d9.maxFrameLatency = 1`) eliminates the display-flip sawtooth (`97.4%` of frames tightly within `22–26 ms`, adjacent display-change delta `p50 = 0.39 ms`, total end-to-end latency reduced by **`-22.1 ms`** to `25.29 ms`) with **zero FPS loss** and no impact on OpenRR, FSR, or Wave32 Sparse Rendering (see [docs/raytrace-mode-benchmark-9070xt.md](docs/raytrace-mode-benchmark-9070xt.md)).
+
 ---
 
 ### Key Problems Solved
@@ -220,6 +233,19 @@ rtx.renderPassIntegrateIndirectRaytraceMode = 2
 ```
 
 完整 11 轮测试对比、耗时拆解及调优避坑（例如不要切 `rtx.graphicsPreset = 0` Ultra 叠加高采样或开启体积光稀疏开关）详见 [docs/raytrace-mode-benchmark-9070xt.md](docs/raytrace-mode-benchmark-9070xt.md)。
+
+#### 推荐帧平滑度与低延迟调优（`dxvk.conf` + 关闭 Windows HAGS）
+
+经 RX 9070 XT 前台真机全屏 60 秒 PresentMon 与 RGP（5 份共 29 帧）验证，重光追负载下推荐追加以下两项：
+
+1. **在 `<实例目录>/.minecraft/dxvk.conf` 中添加 `d3d9.maxFrameLatency = 1`**：
+   ```ini
+   d3d9.maxFrameLatency = 1
+   ```
+   均帧**零损失**的前提下压平 CPU 提交节拍，端到端显示延迟（`MsUntilDisplayed`）实降 **`-18.7 ms`**（重水景 `47.36 ms → 28.65 ms`）。
+2. **关闭 Windows 硬件加速 GPU 计划（HAGS）**（*Windows 设置 → 系统 → 显示 → 图形 → 默认图形设置 → 硬件加速 GPU 计划：关闭*，重启生效）：
+   - 在 `~25 ms` 量级的单一大光追 Command Buffer 下，RGP 已证实 RDNA4 GPU 每帧实算恒定（相邻帧仅差 `±0.3 ms`），但开启 HAGS 会触发隔帧上屏阻塞，导致真上屏间隔裂成 `~14.9 / 34.2 ms` 交替锯齿。
+   - 关闭 HAGS 并配合 `d3d9.maxFrameLatency = 1` 后，锯齿彻底消失（**`97.4%` 帧严格锁在 `22–26 ms`**，相邻上屏差 `p50 = 0.39 ms`，端到端总延迟实降 **`-22.1 ms`** 至 `25.29 ms`），**均帧无任何损失，且对 OpenRR / FSR / Wave32 稀疏光追功能零影响**（实测对比见 [docs/raytrace-mode-benchmark-9070xt.md](docs/raytrace-mode-benchmark-9070xt.md)）。
 
 ---
 

@@ -1,6 +1,6 @@
 # RX 9070 XT（RDNA4）光追管线模式与 Wave32 稀疏光追实测记录与调优建议
 
-> 测试日期：2026-11-20  
+> 测试日期：2026-11-20（2026-11-21 补充 PresentMon / RGP / HAGS 帧平滑度与延迟核验）  
 > 适用对象：NVIDIA RTX Remix for Minecraft（Java Edition 1.21.1）+ AMD Radeon RX 9070 XT（RDNA4 / `gfx1201`）
 
 ---
@@ -30,6 +30,7 @@ rtx.renderPassIntegrateIndirectRaytraceMode = 2
 4. **调优避坑（已实测踩坑项）**：
    - 保留 Minecraft 模组原有的 `Custom` 参数基线（`quality = 0.3`、`samplingRate = 0.1`），不要随意切到 `rtx.graphicsPreset = 0 (Ultra)` + `quality = 0.5`（自适应采样率会顶过 `maxSamplingRate = 0.75` 并大幅推高全套开销，显存回涨至 `5702 MB`，均帧跌至 ~18.5 FPS）；
    - 不要开启 `enableSparseVolumetricsPrimaryHit / PrimaryMiss = True`（当前轻量化体积雾下反而增加同步/带宽开销，稳态掉约 2～3 FPS 且 OpenRR `p95` 从 `7.47 ms` 升至 `9.19–9.34 ms`）。
+5. **低延迟与消除隔帧抖动（`dxvk.conf` + 关 HAGS）**：在 `.minecraft/dxvk.conf` 添加 `d3d9.maxFrameLatency = 1` 并关闭 Windows 硬件加速 GPU 计划（HAGS），可在**均帧零损失**下将端到端显示延迟实降 **`-22.1 ms`**（`47.36 → 25.29 ms`），并彻底消除 `~14.9 / 34.2 ms` 交替上屏锯齿（见第五节）。
 
 ---
 
@@ -120,3 +121,36 @@ rtx.renderPassIntegrateIndirectRaytraceMode = 2
 2. **`(0, 1, 2)`**：GBuffer CS + Direct RQ RGS；
 3. **`(0, 0, 2)`**：官方 AMD 默认基线（可用 `REMIX_AMD_SPARSE_WAVE32=0` 与开启稀疏做直接 A/B 对比）；
 4. **`(1, 1, 2)`**（可选）：验证当前卡型下稠密 GBuffer 是否同样明显弱于 `2` 和 `0`。
+
+---
+
+## 五、帧平滑度、输入延迟与 RGP / HAGS 核验（2026-11-21 补充）
+
+在 2026-11-20 的基础上，使用 **PresentMon 2.5.1**（LG OLED `3840×2160 @ 120 Hz` 前台真机全屏 60 秒稳态采集）与 **Radeon GPU Profiler 2.7.1 / RDP 3.5.1**（5 份完整 RDNA4 Vulkan 抓帧、共 29 帧）进一步完成了 VSync、OpenRR 细分耗时与重水景帧平滑度核验：
+
+### 1. VSync 状态与 OpenRR 分段耗时确认
+- **无 60 FPS VSync 墙**：120 Hz 显示器下，`remix-dxvk.log` 确认每次 Swapchain 创建均为 `VK_PRESENT_MODE_IMMEDIATE_KHR`；PresentMon 记录为 `Hardware: Independent Flip`、`SyncInterval = 0`、`AllowsTearing = 1`，且轻场景可跑出 `62–71 FPS`。
+- **OpenRR GPU 侧分段计时**（同 Vulkan 设备 GPU 时间戳，4K 性能档）：
+  - `ingest ~0.49 ms + network ~6.62–6.70 ms + pack ~0.34 ms = 7.44–7.51 ms`（`p50 7.49 ms / p95 7.57 ms`）。相比离线内核约 `6.4 ms`，多出的 `~0.83 ms` 为 GPU 侧输入/输出搬运与打包，`~0.25 ms` 为并发显存带宽竞争，无明显 CPU/宿主桥接额外开销。
+- **厂商伪装与着色器预热**：保留 `OptiScaler.ini` 默认伪装时，`dxvk-remix` 识别 `Vendor ID: 0x10de` 并读取 451 条 state cache；稳态 60 秒 2,441 帧内 `>50 ms` 长帧尖峰为 **0 帧**（`max = 35.96 ms`）。
+
+### 2. 重水景 Wave32 稀疏对照与 RGP 29 帧真相
+在大量反射/折射水面的重负载存档点（`~40.7 FPS`）进行前台全屏 A/B（`30s`）与 RGP 抓帧核验：
+- **Wave32 稀疏开 vs 关画质与收益**：两张实机全屏截图在包含暗色山体方块与大面积水面反射的细节上**像素级基本完全一致**，帧率从关闭稀疏的 **`19.76 FPS`（`50.61 ms`）** 翻倍提升至开启稀疏的 **`38.55–40.77 FPS`（`24.53–25.94 ms`）**。
+- **RGP 29 帧时间轴真相**：对 5 份 `.rgp` 共 29 帧的 `QueueEvent` 解析证实，每一帧在 Vulkan 队列上就是一个恒定 **`24.5–25.7 ms`** 的单一大 Command Buffer（路径追踪与 OpenRR 均在其中），相邻帧差异仅 **`±0.3 ms`**，帧与帧首尾相接，**无 GPU 空闲，也无 async compute**。
+  - 这也修正了对 PresentMon `MsGPUBusy` 的直觉误读：单队列首尾相接满载下，“本帧 GPU 开始 = 上一帧就绪”，因此 CSV 中的 `MsGPUBusy` 反映的是**相邻两帧就绪间隔**（与 `MsBetweenDisplayChange` 仅差 `0.03 ms`），而不是“一帧跑 15 ms、下一帧跑 34 ms”。**锯齿里不存在可拿回的 FPS**，问题纯属上屏翻转被下一帧阻塞。
+
+### 3. `d3d9.maxFrameLatency = 1` + 关闭 Windows HAGS 三轮实测对照（同视角真机 60s）
+
+| 对比组 | 均帧（均帧时） | `MsBetweenDisplayChange` 相邻差 | 落入 `22–26 ms` 稳态比例 | 端到端延迟 `MsUntilDisplayed` 均值 | 现象与结论 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **默认基线**（HAGS 开，默认 latency） | `40.77 FPS` (`24.53 ms`) | 均值 `14.92 ms` | 长期裂为 `14.9 / 34.4 ms` 交替 | `47.36 ms` | CPU 2 帧排队 + HAGS 隔帧上屏阻塞 |
+| **HAGS 开 + `d3d9.maxFrameLatency = 1`** | `40.73 FPS` (`24.55 ms`) | 均值 `13.97 ms` | CPU 排队消除，上屏仍 `14.9 / 34.2 ms` 交替 | `28.65 ms` (**`-18.7 ms`**) | 彻底排除 CPU 节拍问题；仅剩 HAGS 上屏阻塞 |
+| **HAGS 关 + `d3d9.maxFrameLatency = 1`** | **`40.69 FPS` (`24.57 ms`)** | **均值 `1.50 ms`（`p50 0.39 ms` / `p95 1.44 ms`）** | **`2,374 / 2,437` 帧（`97.4%`）** | **`25.29 ms`（总降 `-22.1 ms`）** | **`14.9 / 34.2 ms` 交替锯齿彻底消失**，`GPULatency p95 = 24.79 ms` |
+
+### 4. 推荐配置总结
+1. 在 `<实例目录>/.minecraft/dxvk.conf` 中添加：
+   ```ini
+   d3d9.maxFrameLatency = 1
+   ```
+2. 关闭 **Windows 硬件加速 GPU 计划（HAGS）**并重启电脑（*设置 → 系统 → 显示 → 图形 → 默认图形设置 → 硬件加速 GPU 计划：关闭*）。在 RX 9070 XT（RDNA4）上实测该组合**零帧率损失、零功能副作用（FSR / OpenRR / 稀疏光追完全正常）**，即可兼得平滑上屏节奏与 **`-22.1 ms`** 的端到端低延迟收益。
