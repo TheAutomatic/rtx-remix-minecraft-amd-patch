@@ -1,30 +1,54 @@
 Required Notice: Copyright (c) 2026 TheAutomatic (https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch)
-Required Notice: This software and its derivative binaries (remixbridge.dll) are free for noncommercial use under PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Commercial resale, paid redistribution, paid bundles, and paid installation/setup services are strictly prohibited.
-Required Notice: 本软件及其编译产物（remixbridge.dll）完全免费，基于 PolyForm Noncommercial License 1.0.0 授权，仅限个人非商业使用。严禁在任何平台有偿售卖，严禁用于收费整合包、付费网盘/付费群分发，亦严禁以“远程代安装 / 付费调试 / 付费优化包”等名义向他人收费提供。如您是付费购买所得，请立即申请退款！
+Required Notice: This software (modifications and additions by TheAutomatic in this repository and compiled derivative binaries such as remixbridge.dll) is completely free for noncommercial use under PolyForm Noncommercial License 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Commercial resale, paid redistribution, paid bundles, paid downloads/groups, and paid installation, tuning, or setup services are strictly prohibited. If you paid for this software, request a refund immediately!
+Required Notice: Noncommercial modifications and derivative works may credit their own authors, but MUST keep original author attribution (TheAutomatic), the official repository URL, all upstream copyright notices, and all "Required Notice:" lines intact. Stripping attribution or altering binary metadata/version numbers to claim original authorship is strictly prohibited.
 
 ================================================================================
-License Scope & Upstream Attributions
+License Scope & Upstream / Third-Party Attributions
 ================================================================================
 
 1. AMD Radeon Compatibility Modifications & Compiled Binaries (remixbridge.dll)
+   Source: https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch
    Copyright (c) 2026 TheAutomatic
    License: PolyForm Noncommercial License 1.0.0 (see LICENSE)
+
+   Upstream Contribution Exception:
+   Pull requests submitted directly by the author (TheAutomatic) from this
+   repository to upstream NVIDIA RTX Remix for Minecraft
+   (https://github.com/NVIDIAGameWorks/rtx-remix-minecraft), or upstream
+   integrations expressly authorized in writing by TheAutomatic, are
+   additionally licensed to that upstream project under its original Apache
+   License 2.0. This exception applies solely to such upstream contributions
+   and does not grant any Apache-2.0 or commercial license to third parties.
 
 2. Upstream NVIDIA RTX Remix for Minecraft (original JNI bridge code)
    Source: https://github.com/NVIDIAGameWorks/rtx-remix-minecraft
    License: Apache License 2.0 (see THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt)
-   Original Upstream NOTICE:
+   Nothing in this NOTICE modifies the Apache License 2.0 terms governing
+   upstream NVIDIA's original unmodified code.
+
+   Original Upstream NOTICE (preserved verbatim per Apache-2.0 Section 4(d)):
 
    RTX Remix for Minecraft
    Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
    This product includes software developed at NVIDIA CORPORATION & AFFILIATES.
 
-3. Remix C API Header (include/remix_c.h)
+3. Remix C API Header (include/remix_c.h; inline helpers compiled into remixbridge.dll)
+   Source: https://github.com/NVIDIAGameWorks/dxvk-remix
    Copyright (c) 2023-2026, NVIDIA CORPORATION. All rights reserved.
-   License: MIT License (see include/remix_c.h)
+   License: MIT License (see THIRD_PARTY_LICENSES/NVIDIA-remix-c-api-MIT.txt)
 
-4. OpenJDK JNI Headers (include/jni.h, include/win32/jni_md.h)
-   Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
-   License: GNU General Public License, version 2 only, with the Classpath Exception
-   (see header comments in include/jni.h and include/win32/jni_md.h)
+4. Build-Time & Runtime Dependencies Not Bundled
+   - Java Native Interface headers (jni.h / jni_md.h) are NOT redistributed
+     in this repository; building from source uses the user's own JDK
+     (JAVA_HOME) under its applicable license.
+   - Runtime components such as Minecraft, official RTX Remix for Minecraft
+     (dxvk-remix and NVIDIA libraries), OptiScaler (GPL-3.0), and OpenRR-ASI
+     are NOT bundled in this repository or its release packages. Users obtain
+     them separately under their respective licenses.
+
+5. Trademark & Unofficial Project Notice
+   This is an independent, unofficial community compatibility patch and is
+   not affiliated with, endorsed by, or sponsored by NVIDIA Corporation,
+   Advanced Micro Devices, Inc. (AMD), or Mojang AB / Microsoft Corporation.
+   All trademarks belong to their respective owners.

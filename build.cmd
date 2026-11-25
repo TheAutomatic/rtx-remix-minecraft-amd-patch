@@ -51,13 +51,25 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not defined JAVA_HOME (
+    for /f "usebackq tokens=*" %%j in (`where javac 2^>nul`) do (
+        if not defined JAVA_HOME (
+            for %%d in ("%%~dpj..") do set "JAVA_HOME=%%~fd"
+        )
+    )
+)
+if not defined JAVA_HOME goto :no_jdk
+if not exist "%JAVA_HOME%\include\jni.h" goto :no_jdk
+if not exist "%JAVA_HOME%\include\win32\jni_md.h" goto :no_jdk
+
 if not exist "%SCRIPT_DIR%bin" mkdir "%SCRIPT_DIR%bin"
 if not exist "%SCRIPT_DIR%build" mkdir "%SCRIPT_DIR%build"
 
+echo Using JAVA_HOME: %JAVA_HOME%
 echo Compiling remixbridge.dll...
 
 cl /nologo /O2 /Zi /LD /EHsc /std:c++17 ^
-   /I"%SCRIPT_DIR%include" /I"%SCRIPT_DIR%include\win32" ^
+   /I"%JAVA_HOME%\include" /I"%JAVA_HOME%\include\win32" /I"%SCRIPT_DIR%include" ^
    "%SCRIPT_DIR%src\remixbridge.cpp" ^
    /Fe"%SCRIPT_DIR%bin\remixbridge.dll" ^
    /Fo"%SCRIPT_DIR%build\remixbridge.obj" ^
@@ -79,3 +91,9 @@ if %ERRORLEVEL% equ 0 (
 )
 
 endlocal
+exit /b 0
+
+:no_jdk
+echo [ERROR] JDK JNI headers ^(jni.h / win32\jni_md.h^) not found.
+echo         Please install a JDK ^(e.g. JDK 17 or 21^) and set JAVA_HOME.
+exit /b 1

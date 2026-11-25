@@ -135,6 +135,7 @@ Verified with PresentMon 2.5.1 (60 s fullscreen captures) and Radeon GPU Profile
 **Prerequisites:**
 - Windows 10/11 x64
 - Visual Studio 2022 or Visual Studio Build Tools with C++ toolset (MSVC 14.3x or 14.4x)
+- JDK 17 or 21 with `JAVA_HOME` set (provides standard JNI headers `jni.h` / `jni_md.h` at build time)
 
 **Build with MSVC Batch Script:**
 ```cmd
@@ -157,10 +158,11 @@ cmake --build . --config Release
 - **Project License**: **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)).
   - Source code is publicly available and **completely free** for personal, hobbyist, research, and noncommercial use.
   - **Commercial resale prohibited**: Selling this software or its compiled binaries on any marketplace, bundling it in paid modpacks or paywalled groups/downloads, or providing it as part of paid "remote installation / setup / tuning" services is strictly prohibited. If you paid for this tool, request a refund immediately.
+  - **Upstream Contribution Exception**: Pull requests submitted directly by the author (`TheAutomatic`) to [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft) remain additionally licensed to upstream under Apache License 2.0 without granting Apache-2.0 or commercial rights to third parties (see [NOTICE](NOTICE)).
 - **Upstream & Third-Party Attributions**:
   - Original RTX Remix JNI bridge code is derived from [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft) under **Apache License 2.0** ([THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt](THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt) and [NOTICE](NOTICE)).
-  - `include/remix_c.h` is licensed under the MIT License; OpenJDK JNI headers (`include/jni.h`, `include/win32/jni_md.h`) are licensed under GPL-2.0-only with Classpath Exception.
-  - Thanks to [OptiScaler](https://github.com/optiscaler/OptiScaler) for upscaling / spoofing middleware support.
+  - `include/remix_c.h` is licensed under the MIT License ([THIRD_PARTY_LICENSES/NVIDIA-remix-c-api-MIT.txt](THIRD_PARTY_LICENSES/NVIDIA-remix-c-api-MIT.txt)). Standard JNI headers (`jni.h` / `jni_md.h`) are not bundled in this repository and are supplied by your local JDK (`JAVA_HOME`) when building from source.
+  - Thanks to [OptiScaler](https://github.com/optiscaler/OptiScaler) for upscaling / spoofing middleware support (not bundled).
 
 ---
 
@@ -284,6 +286,7 @@ rtx.renderPassIntegrateIndirectRaytraceMode = 2
 **环境要求：**
 - Windows 10/11 64位
 - 安装了 C++ 工具集的 Visual Studio 2022 或 Visual Studio Build Tools (MSVC 14.3x / 14.4x)
+- 已安装 JDK 17 或 21 并配置 `JAVA_HOME`（编译时读取标准 JNI 头文件 `jni.h` / `jni_md.h`）
 
 **使用脚本一键编译：**
 ```cmd
@@ -299,7 +302,8 @@ build.cmd
 - **本项目授权协议**：**PolyForm Noncommercial License 1.0.0**（详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）。
   - 源码公开，**完全免费**提供给个人用户非商业使用、学习与研究。
   - **严禁商业倒卖**：禁止在闲鱼、淘宝、拼多多等任何平台有偿售卖本软件及其编译产物，禁止打进收费整合包或付费网盘/付费群分发，**严禁以“收费代安装 / 远程调试 / 付费优化”等名义向他人有偿提供本工具**。如您是付费购买所得，请立即申请退款！
+  - **上游回馈例外**：仅限作者（`TheAutomatic`）主动向 [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft) 提交的 PR 或书面授权的上游合入，可按上游原 **Apache License 2.0** 使用，不向第三方开放 Apache-2.0 或商业授权（详见 [NOTICE](NOTICE)）。
 - **上游与第三方归属**：
   - 上游原始桥接代码来自 [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft)，保留其 **Apache License 2.0** 授权（见 [THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt](THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt) 及 [NOTICE](NOTICE)）。
-  - `include/remix_c.h` 采用 MIT 协议，OpenJDK JNI 头文件采用 GPL-2.0-only WITH Classpath-exception-2.0 协议。
-  - 感谢 [OptiScaler](https://github.com/optiscaler/OptiScaler) 提供的中间层转接能力。
+  - `include/remix_c.h` 采用 MIT 协议（见 [THIRD_PARTY_LICENSES/NVIDIA-remix-c-api-MIT.txt](THIRD_PARTY_LICENSES/NVIDIA-remix-c-api-MIT.txt)）；标准 JNI 头文件（`jni.h` / `jni_md.h`）不再随仓库分发，源码编译时使用本地 JDK（`JAVA_HOME`）。
+  - 感谢 [OptiScaler](https://github.com/optiscaler/OptiScaler) 提供的中间层转接能力（本仓库与发行包未捆绑 OptiScaler）。

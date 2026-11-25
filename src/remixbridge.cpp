@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Modified by TheAutomatic (2026) for AMD Radeon GPU compatibility (clean Vulkan
- * child swapchain, Win32 input/focus forwarding, SEH crash guard, and direct
- * OptiScaler.dll preloading). Upstream Apache-2.0 terms are preserved in
- * THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt and NOTICE.
- * These modifications and the compiled binary are licensed under
- * PolyForm-Noncommercial-1.0.0 (see LICENSE): free for personal noncommercial
- * use; commercial resale and paid installation/setup services are prohibited.
+ * child swapchain, Win32 input/focus forwarding, SEH crash guard, direct
+ * OptiScaler.dll preloading, and isolated VK_EXT_subgroup_size_control Wave32
+ * RTX Sparse Rendering unlock). Upstream Apache-2.0 terms and NOTICE are
+ * preserved in THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt
+ * and NOTICE. Modifications by TheAutomatic and the compiled derivative binary
+ * (remixbridge.dll) are licensed under PolyForm-Noncommercial-1.0.0 (see
+ * LICENSE and NOTICE).
  */
 
 /*

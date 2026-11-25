@@ -4,13 +4,15 @@ project(remixbridge LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+find_package(JNI REQUIRED)
+
 add_library(remixbridge SHARED
     src/remixbridge.cpp
 )
 
 target_include_directories(remixbridge PRIVATE
     include
-    include/win32
+    ${JNI_INCLUDE_DIRS}
 )
 
 target_link_libraries(remixbridge PRIVATE

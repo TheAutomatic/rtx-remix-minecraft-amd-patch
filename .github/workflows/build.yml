@@ -22,6 +22,12 @@ jobs:
       with:
         arch: x64
 
+    - name: Setup JDK 21 (for JNI headers)
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "21"
+
     - name: Build remixbridge.dll
       run: |
         cmd /c build.cmd
