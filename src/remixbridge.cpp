@@ -888,7 +888,10 @@ static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_BINDING_BIT_LOCAL              =
 static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT_LOCAL            = 0x00000002u;
 static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_ALIASED_BIT_LOCAL              = 0x00000004u;
 static constexpr VkFlags VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_LOCAL = 0x00000080u;
+static constexpr VkFlags VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT_LOCAL              = 0x00000008u;
 static constexpr VkFlags VK_IMAGE_CREATE_EXTENDED_USAGE_BIT_LOCAL              = 0x00000100u;
+static constexpr VkFlags VK_IMAGE_CREATE_DISJOINT_BIT_LOCAL                    = 0x00000200u;
+static constexpr VkFlags VK_IMAGE_CREATE_ALIAS_BIT_LOCAL                       = 0x00000400u;
 
 static constexpr VkFlags VK_IMAGE_USAGE_TRANSFER_DST_BIT_LOCAL             = 0x00000002u;
 static constexpr VkFlags VK_IMAGE_USAGE_SAMPLED_BIT_LOCAL                  = 0x00000004u;
@@ -900,6 +903,7 @@ static constexpr VkFlags VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT_LOCAL = 0x000000
 
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_FEATURES_2                         = 1000059000u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2                       = 1000059001u;
+static constexpr VkStructureType VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO_NV               = 1000056000u;
 static constexpr VkStructureType VK_STYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR                    = 1000060008u;
 static constexpr VkStructureType VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO                  = 1000072001u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES                = 1000094000u;
@@ -1251,7 +1255,9 @@ static bool shouldAddMipgenColorAttachment(
         VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_LOCAL |
         VK_IMAGE_CREATE_SPARSE_BINDING_BIT_LOCAL |
         VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT_LOCAL |
-        VK_IMAGE_CREATE_SPARSE_ALIASED_BIT_LOCAL;
+        VK_IMAGE_CREATE_SPARSE_ALIASED_BIT_LOCAL |
+        VK_IMAGE_CREATE_DISJOINT_BIT_LOCAL |
+        VK_IMAGE_CREATE_ALIAS_BIT_LOCAL;
     if ((ci->flags & kDisallowedFlags) != 0u) {
         return false;
     }
@@ -1268,6 +1274,7 @@ static bool shouldAddMipgenColorAttachment(
         visited[depth++] = cur;
         switch (cur->sType) {
             case VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO:
+            case VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO_NV:
             case VK_STYPE_IMAGE_STENCIL_USAGE_CREATE_INFO:
             case VK_STYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR:
             case VK_STYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT:
@@ -1288,9 +1295,13 @@ static bool shouldAddMipgenColorAttachment(
         return false;
     }
 
-    if (fmtList &&
-        (ci->flags & VK_IMAGE_CREATE_EXTENDED_USAGE_BIT_LOCAL) == 0u &&
-        fmtList->viewFormatCount > 0u) {
+    // Views inherit the image usage, so every possible view format needs
+    // COLOR_ATTACHMENT support. Without a format list those are unknown.
+    const bool hasFmtList = fmtList && fmtList->viewFormatCount > 0u;
+    if ((ci->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT_LOCAL) != 0u && !hasFmtList) {
+        return false;
+    }
+    if (hasFmtList) {
         if (!fmtList->pViewFormats) return false;
         for (uint32_t i = 0; i < fmtList->viewFormatCount; ++i) {
             VkFormatPropertiesLocal vfp = {};
