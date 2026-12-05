@@ -719,6 +719,10 @@ static LRESULT CALLBACK CleanWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         }
         return 0;
 
+    case WM_NCHITTEST:
+        // Mouse input belongs to the GLFW host window underneath.
+        return HTTRANSPARENT;
+
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
 
@@ -2714,13 +2718,14 @@ Java_com_nvidia_rtxremix_RemixBridge_shutdown(JNIEnv*, jclass)
         s_tracyEnabled = false;
         resetTracyFunctionsLocked();
     }
+    jint rc = (jint)remixCall([&] { return shutdown(); });
+    // The runtime's swapchain targets the clean window until Shutdown returns.
     if (s_cleanHwnd && IsWindow(s_cleanHwnd)) {
         ShowWindow(s_cleanHwnd, SW_HIDE);
         DestroyWindow(s_cleanHwnd);
         s_cleanHwnd = nullptr;
     }
     s_wasHostActive = false;
-    jint rc = (jint)remixCall([&] { return shutdown(); });
     if (g_remixDll) {
         amd_sparse_wave32::unloadRemixDll(g_remixDll);
         g_remixDll = nullptr;
