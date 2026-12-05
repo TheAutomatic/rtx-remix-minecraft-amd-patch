@@ -2342,7 +2342,10 @@ static void install(HMODULE remixDll) {
               origFn, (void*)&Hook_vkGetInstanceProcAddr, sparseEnabled ? 1 : 0, mipgenEnabled ? 1 : 0);
 }
 
-static void uninstall(HMODULE remixDll) {
+// Restores d3d9.dll's IAT slot, unloads the module, then drops the dispatch state.
+// dxvk may still destroy its device and instance through the cached hooks while
+// the module unloads, so the next-function pointers must outlive FreeLibrary.
+static void unloadRemixDll(HMODULE remixDll) {
     ULONG_PTR* slot = nullptr;
     PFN_vkGetInstanceProcAddr origFn = nullptr;
     {
@@ -2351,7 +2354,6 @@ static void uninstall(HMODULE remixDll) {
             slot = g_patchedIatSlot;
             origFn = g_nextGetInstanceProcAddr;
         }
-        resetStateLocked();
     }
     if (slot && origFn) {
         DWORD oldProt = 0;
@@ -2363,6 +2365,9 @@ static void uninstall(HMODULE remixDll) {
             VirtualProtect(slot, sizeof(*slot), oldProt, &dummyProt);
         }
     }
+    FreeLibrary(remixDll);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    resetStateLocked();
 }
 
 #undef VK_HOOK_CALL
@@ -2439,8 +2444,7 @@ static jint initializeRuntime(const wchar_t* dllPath)
                 REMIXAPI_VERSION_MAJOR, REMIXAPI_VERSION_MINOR, REMIXAPI_VERSION_PATCH);
             fflush(stderr);
             memset(&g_remix, 0, sizeof(g_remix));
-            amd_sparse_wave32::uninstall(g_remixDll);
-            FreeLibrary(g_remixDll);
+            amd_sparse_wave32::unloadRemixDll(g_remixDll);
             g_remixDll = nullptr;
             return REMIXAPI_ERROR_CODE_INCOMPATIBLE_VERSION;
         }
@@ -2707,8 +2711,7 @@ Java_com_nvidia_rtxremix_RemixBridge_shutdown(JNIEnv*, jclass)
     s_wasHostActive = false;
     jint rc = (jint)remixCall([&] { return shutdown(); });
     if (g_remixDll) {
-        amd_sparse_wave32::uninstall(g_remixDll);
-        FreeLibrary(g_remixDll);
+        amd_sparse_wave32::unloadRemixDll(g_remixDll);
         g_remixDll = nullptr;
     }
     memset(&g_remix, 0, sizeof(g_remix));
