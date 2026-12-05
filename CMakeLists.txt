@@ -8,6 +8,7 @@ find_package(JNI REQUIRED)
 
 add_library(remixbridge SHARED
     src/remixbridge.cpp
+    src/water_normals.cpp
 )
 
 target_include_directories(remixbridge PRIVATE
