@@ -21,7 +21,7 @@ This repository provides the native compatibility patch and bridge layer that en
 
 ### Quick Start
 
-First, install Minecraft Java Edition 1.21.1 and the official **RTX Remix for Minecraft** mod following [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft). Then choose either one-click installation or manual placement:
+First, install Minecraft Java Edition 1.21.1 and the official **RTX Remix for Minecraft** mod following [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft). Then choose either one-click installation or manual placement. The bridge exports the native methods of upstream up to commit [`05f7612`](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft/commit/05f7612); a mod build newer than that may need a newer patch release:
 
 #### Option 1 (Recommended): One-Click Installer ([dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project))
 
@@ -182,7 +182,7 @@ cmake --build . --config Release
 
 ### 快速上手
 
-请先按照 [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft) 安装 Minecraft Java 版 1.21.1 及官方 **RTX Remix for Minecraft** 模组，然后任选下方一键安装或手动安装：
+请先按照 [NVIDIAGameWorks/rtx-remix-minecraft](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft) 安装 Minecraft Java 版 1.21.1 及官方 **RTX Remix for Minecraft** 模组，然后任选下方一键安装或手动安装。本桥接层导出的 native 方法与上游提交 [`05f7612`](https://github.com/NVIDIAGameWorks/rtx-remix-minecraft/commit/05f7612) 一致，更新的模组构建可能需要更新版本的补丁：
 
 #### 方式一（推荐）：使用安装器一键部署（[dlss-5-amd-project](https://github.com/TheAutomatic/dlss-5-amd-project)）
 

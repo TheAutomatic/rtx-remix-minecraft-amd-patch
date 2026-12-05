@@ -70,9 +70,9 @@ echo Compiling remixbridge.dll...
 
 cl /nologo /O2 /Zi /LD /EHsc /std:c++17 ^
    /I"%JAVA_HOME%\include" /I"%JAVA_HOME%\include\win32" /I"%SCRIPT_DIR%include" ^
-   "%SCRIPT_DIR%src\remixbridge.cpp" ^
+   "%SCRIPT_DIR%src\remixbridge.cpp" "%SCRIPT_DIR%src\water_normals.cpp" ^
    /Fe"%SCRIPT_DIR%bin\remixbridge.dll" ^
-   /Fo"%SCRIPT_DIR%build\remixbridge.obj" ^
+   /Fo"%SCRIPT_DIR%build\\" ^
    /Fd"%SCRIPT_DIR%build\remixbridge.pdb" ^
    /link /nologo /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF dbghelp.lib opengl32.lib user32.lib gdi32.lib
 
