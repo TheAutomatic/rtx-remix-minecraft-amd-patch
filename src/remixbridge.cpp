@@ -820,6 +820,15 @@ static HWND EnsureCleanWindow(HWND hostHwnd) {
     return hwnd;
 }
 
+static void DestroyCleanWindow() {
+    if (s_cleanHwnd && IsWindow(s_cleanHwnd)) {
+        ShowWindow(s_cleanHwnd, SW_HIDE);
+        DestroyWindow(s_cleanHwnd);
+    }
+    s_cleanHwnd = nullptr;
+    s_isChild = false;
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // AMD Sparse Rendering Wave32 + Mipmap Color-Attachment Vulkan Hook
 // (isolated to d3d9.dll IAT)
@@ -2765,6 +2774,9 @@ Java_com_nvidia_rtxremix_RemixBridge_startup(JNIEnv*, jclass,
         res = remixCall([&] { return g_remix.Startup(&info); });
         LogBridge("[RemixBridge-AMD] Fallback g_remix.Startup returned %d\n", (int)res);
     }
+    if (res != REMIXAPI_ERROR_CODE_SUCCESS) {
+        DestroyCleanWindow();
+    }
 
     return (jint)res;
 }
@@ -2783,11 +2795,7 @@ Java_com_nvidia_rtxremix_RemixBridge_shutdown(JNIEnv*, jclass)
     }
     jint rc = (jint)remixCall([&] { return shutdown(); });
     // The runtime's swapchain targets the clean window until Shutdown returns.
-    if (s_cleanHwnd && IsWindow(s_cleanHwnd)) {
-        ShowWindow(s_cleanHwnd, SW_HIDE);
-        DestroyWindow(s_cleanHwnd);
-        s_cleanHwnd = nullptr;
-    }
+    DestroyCleanWindow();
     s_wasHostActive = false;
     if (g_remixDll) {
         amd_sparse_wave32::unloadRemixDll(g_remixDll);
