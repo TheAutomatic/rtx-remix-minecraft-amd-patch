@@ -907,17 +907,13 @@ static constexpr VkFlags VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT_LOCAL = 0x000000
 
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_FEATURES_2                         = 1000059000u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2                       = 1000059001u;
-static constexpr VkStructureType VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO_NV               = 1000056000u;
-static constexpr VkStructureType VK_STYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR                    = 1000060008u;
-static constexpr VkStructureType VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO                  = 1000072001u;
+static constexpr VkStructureType VK_STYPE_IMAGE_FORMAT_PROPERTIES_2                          = 1000059003u;
+static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2                = 1000059004u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES                = 1000094000u;
 static constexpr VkStructureType VK_STYPE_IMAGE_FORMAT_LIST_CREATE_INFO                      = 1000147000u;
-static constexpr VkStructureType VK_STYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT     = 1000158003u;
-static constexpr VkStructureType VK_STYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT = 1000158004u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES   = 1000225000u;
 static constexpr VkStructureType VK_STYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CI    = 1000225001u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES     = 1000225002u;
-static constexpr VkStructureType VK_STYPE_IMAGE_STENCIL_USAGE_CREATE_INFO                    = 1000246000u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES                = 53u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES              = 54u;
 
@@ -1083,6 +1079,30 @@ struct VkFormatPropertiesLocal {
     VkFlags bufferFeatures;
 };
 
+struct VkImageFormatPropertiesLocal {
+    VkExtent3DLocal maxExtent;
+    uint32_t        maxMipLevels;
+    uint32_t        maxArrayLayers;
+    VkFlags         sampleCounts;
+    uint64_t        maxResourceSize;
+};
+
+struct VkPhysicalDeviceImageFormatInfo2Local {
+    VkStructureType sType;
+    const void*     pNext;
+    VkFormat        format;
+    uint32_t        type;
+    uint32_t        tiling;
+    VkFlags         usage;
+    VkFlags         flags;
+};
+
+struct VkImageFormatProperties2Local {
+    VkStructureType              sType;
+    void*                        pNext;
+    VkImageFormatPropertiesLocal imageFormatProperties;
+};
+
 struct VkImageFormatListCreateInfoLocal {
     VkStructureType sType;
     const void*     pNext;
@@ -1122,6 +1142,12 @@ static_assert(sizeof(VkPipelineShaderStageRequiredSubgroupSizeCreateInfo) == 24,
 static_assert(sizeof(VkComputePipelineCreateInfo) == 96, "VkComputePipelineCreateInfo size");
 static_assert(sizeof(VkFormatPropertiesLocal) == 12, "VkFormatPropertiesLocal size");
 static_assert(offsetof(VkFormatPropertiesLocal, optimalTilingFeatures) == 4, "VkFormatPropertiesLocal optimal offset");
+static_assert(sizeof(VkImageFormatPropertiesLocal) == 32, "VkImageFormatPropertiesLocal size");
+static_assert(offsetof(VkImageFormatPropertiesLocal, maxResourceSize) == 24, "VkImageFormatPropertiesLocal maxResourceSize offset");
+static_assert(sizeof(VkPhysicalDeviceImageFormatInfo2Local) == 40, "VkPhysicalDeviceImageFormatInfo2Local size");
+static_assert(offsetof(VkPhysicalDeviceImageFormatInfo2Local, usage) == 28, "VkPhysicalDeviceImageFormatInfo2Local usage offset");
+static_assert(sizeof(VkImageFormatProperties2Local) == 48, "VkImageFormatProperties2Local size");
+static_assert(offsetof(VkImageFormatProperties2Local, imageFormatProperties) == 16, "VkImageFormatProperties2Local props offset");
 static_assert(sizeof(VkImageFormatListCreateInfoLocal) == 32, "VkImageFormatListCreateInfoLocal size");
 static_assert(offsetof(VkImageFormatListCreateInfoLocal, pViewFormats) == 24, "VkImageFormatListCreateInfoLocal pViewFormats offset");
 static_assert(sizeof(VkImageCreateInfoLocal) == 88, "VkImageCreateInfoLocal size");
@@ -1137,6 +1163,7 @@ using PFN_vkEnumeratePhysicalDevices = VkResult (VK_HOOK_CALL *)(VkInstance, uin
 using PFN_vkGetPhysicalDeviceProperties2 = void (VK_HOOK_CALL *)(VkPhysicalDevice, void*);
 using PFN_vkGetPhysicalDeviceFeatures2   = void (VK_HOOK_CALL *)(VkPhysicalDevice, void*);
 using PFN_vkGetPhysicalDeviceFormatProperties = void (VK_HOOK_CALL *)(VkPhysicalDevice, VkFormat, VkFormatPropertiesLocal*);
+using PFN_vkGetPhysicalDeviceImageFormatProperties2 = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const VkPhysicalDeviceImageFormatInfo2Local*, VkImageFormatProperties2Local*);
 using PFN_vkEnumerateDeviceExtensionProperties = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const char*, uint32_t*, VkExtensionProperties*);
 using PFN_vkCreateDevice        = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const VkDeviceCreateInfo*, const void*, VkDevice*);
 using PFN_vkDestroyDevice       = void (VK_HOOK_CALL *)(VkDevice, const void*);
@@ -1154,6 +1181,7 @@ struct InstanceDispatch {
     PFN_vkGetPhysicalDeviceFeatures2       nextGetPhysicalDeviceFeatures2 = nullptr;
     PFN_vkGetPhysicalDeviceFeatures2       nextGetPhysicalDeviceFeatures2KHR = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties nextGetPhysicalDeviceFormatProperties = nullptr;
+    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetPhysicalDeviceImageFormatProperties2 = nullptr;
     PFN_vkEnumerateDeviceExtensionProperties nextEnumerateDeviceExtensionProperties = nullptr;
     PFN_vkCreateDevice                     nextCreateDevice = nullptr;
     PFN_vkGetDeviceProcAddr                nextGetDeviceProcAddr = nullptr;
@@ -1170,6 +1198,7 @@ struct EligibleDevice {
     VkPhysicalDevice                        physicalDevice = nullptr;
     PFN_vkGetDeviceProcAddr                 nextGetDeviceProcAddr = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties nextGetPhysicalDeviceFormatProperties = nullptr;
+    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetPhysicalDeviceImageFormatProperties2 = nullptr;
     PFN_vkCreateImage                       nextCreateImage = nullptr;
     PFN_vkCreateShaderModule                nextCreateShaderModule = nullptr;
     PFN_vkDestroyShaderModule               nextDestroyShaderModule = nullptr;
@@ -1238,9 +1267,10 @@ static bool isEnvFlagDefaultOn(const char* envName, const char* label) {
 static bool shouldAddMipgenColorAttachment(
     const VkImageCreateInfoLocal* ci,
     PFN_vkGetPhysicalDeviceFormatProperties getFmtProps,
+    PFN_vkGetPhysicalDeviceImageFormatProperties2 getImageFmtProps2,
     VkPhysicalDevice physDev)
 {
-    if (!ci || !getFmtProps || !physDev) return false;
+    if (!ci || !getFmtProps || !getImageFmtProps2 || !physDev) return false;
     if (ci->imageType != VK_IMAGE_TYPE_2D_LOCAL ||
         ci->tiling != VK_IMAGE_TILING_OPTIMAL_LOCAL ||
         ci->mipLevels <= 1u ||
@@ -1266,31 +1296,15 @@ static bool shouldAddMipgenColorAttachment(
         return false;
     }
 
+    // Only a standalone VkImageFormatListCreateInfo can be forwarded safely to
+    // vkGetPhysicalDeviceImageFormatProperties2; reject any other pNext struct.
     const VkImageFormatListCreateInfoLocal* fmtList = nullptr;
-    const void* visited[kMaxPNextDepth] = {};
-    const VkBaseInStructure* cur = reinterpret_cast<const VkBaseInStructure*>(ci->pNext);
-    int depth = 0;
-    while (cur != nullptr) {
-        if (depth >= kMaxPNextDepth) return false;
-        for (int i = 0; i < depth; ++i) {
-            if (visited[i] == cur) return false;
+    if (ci->pNext) {
+        const auto* node = reinterpret_cast<const VkBaseInStructure*>(ci->pNext);
+        if (node->sType != VK_STYPE_IMAGE_FORMAT_LIST_CREATE_INFO || node->pNext) {
+            return false;
         }
-        visited[depth++] = cur;
-        switch (cur->sType) {
-            case VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO:
-            case VK_STYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO_NV:
-            case VK_STYPE_IMAGE_STENCIL_USAGE_CREATE_INFO:
-            case VK_STYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR:
-            case VK_STYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT:
-            case VK_STYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT:
-                return false;
-            case VK_STYPE_IMAGE_FORMAT_LIST_CREATE_INFO:
-                fmtList = reinterpret_cast<const VkImageFormatListCreateInfoLocal*>(cur);
-                break;
-            default:
-                break;
-        }
-        cur = cur->pNext;
+        fmtList = reinterpret_cast<const VkImageFormatListCreateInfoLocal*>(node);
     }
 
     VkFormatPropertiesLocal fp = {};
@@ -1316,7 +1330,26 @@ static bool shouldAddMipgenColorAttachment(
         }
     }
 
-    return true;
+    VkPhysicalDeviceImageFormatInfo2Local query = {};
+    query.sType  = VK_STYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
+    query.pNext  = fmtList;
+    query.format = ci->format;
+    query.type   = ci->imageType;
+    query.tiling = ci->tiling;
+    query.usage  = usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL;
+    query.flags  = ci->flags;
+    VkImageFormatProperties2Local props = {};
+    props.sType = VK_STYPE_IMAGE_FORMAT_PROPERTIES_2;
+    if (getImageFmtProps2(physDev, &query, &props) != VK_SUCCESS_LOCAL) {
+        return false;
+    }
+    const auto& limits = props.imageFormatProperties;
+    return ci->extent.width <= limits.maxExtent.width &&
+           ci->extent.height <= limits.maxExtent.height &&
+           ci->extent.depth <= limits.maxExtent.depth &&
+           ci->mipLevels <= limits.maxMipLevels &&
+           ci->arrayLayers <= limits.maxArrayLayers &&
+           (limits.sampleCounts & ci->samples) != 0u;
 }
 
 struct SpirvMatchResult {
@@ -1709,6 +1742,7 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
     PFN_vkCreateDevice nextCreateDevice = nullptr;
     PFN_vkGetDeviceProcAddr nextGDPA = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties nextGetFmtProps = nullptr;
+    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetImgFmtProps2 = nullptr;
     PFN_vkGetInstanceProcAddr nextGipa = nullptr;
     VkInstance inst = nullptr;
     bool isEligible = false;
@@ -1723,6 +1757,7 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
             nextCreateDevice = d->nextCreateDevice;
             nextGDPA = d->nextGetDeviceProcAddr;
             nextGetFmtProps = d->nextGetPhysicalDeviceFormatProperties;
+            nextGetImgFmtProps2 = d->nextGetPhysicalDeviceImageFormatProperties2;
         }
         if (g_sparseWave32Enabled) {
             auto eit = g_eligiblePhysDevs.find(physicalDevice);
@@ -1733,18 +1768,31 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
         }
     }
 
+    auto resolveDeviceHelpers = [&]() {
+        if (!nextGipa || !inst) return;
+        if (!nextGDPA) {
+            nextGDPA = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+                nextGipa(inst, "vkGetDeviceProcAddr"));
+        }
+        if (!nextGetFmtProps) {
+            nextGetFmtProps = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
+                nextGipa(inst, "vkGetPhysicalDeviceFormatProperties"));
+        }
+        if (!nextGetImgFmtProps2) {
+            nextGetImgFmtProps2 = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
+                nextGipa(inst, "vkGetPhysicalDeviceImageFormatProperties2"));
+            if (!nextGetImgFmtProps2) {
+                nextGetImgFmtProps2 = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
+                    nextGipa(inst, "vkGetPhysicalDeviceImageFormatProperties2KHR"));
+            }
+        }
+    };
+
     if (!nextCreateDevice) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     if (!isEligible || !pCreateInfo) {
         VkResult rc = nextCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
         if (rc == VK_SUCCESS_LOCAL && pDevice && *pDevice && mipgenFixEnabled) {
-            if (!nextGDPA && nextGipa && inst) {
-                nextGDPA = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
-                    nextGipa(inst, "vkGetDeviceProcAddr"));
-            }
-            if (!nextGetFmtProps && nextGipa && inst) {
-                nextGetFmtProps = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
-                    nextGipa(inst, "vkGetPhysicalDeviceFormatProperties"));
-            }
+            resolveDeviceHelpers();
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (!nextGDPA) nextGDPA = g_fallbackGetDeviceProcAddr;
@@ -1753,9 +1801,10 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
                 dev.physicalDevice = physicalDevice;
                 dev.nextGetDeviceProcAddr = nextGDPA;
                 dev.nextGetPhysicalDeviceFormatProperties = nextGetFmtProps;
+                dev.nextGetPhysicalDeviceImageFormatProperties2 = nextGetImgFmtProps2;
             }
-            LogBridge("[RemixBridge-AMD] Mipgen Fix: tracking device=%p (physDev=%p, wave32=0, fmtProps=%p)\n",
-                      (void*)*pDevice, (void*)physicalDevice, (void*)nextGetFmtProps);
+            LogBridge("[RemixBridge-AMD] Mipgen Fix: tracking device=%p (physDev=%p, wave32=0, fmtProps=%p, imgFmtProps2=%p)\n",
+                      (void*)*pDevice, (void*)physicalDevice, (void*)nextGetFmtProps, (void*)nextGetImgFmtProps2);
         }
         return rc;
     }
@@ -1835,14 +1884,7 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
     VkResult rc = nextCreateDevice(physicalDevice, &modifiedCI, pAllocator, pDevice);
 
     if (rc == VK_SUCCESS_LOCAL && pDevice && *pDevice) {
-        if (!nextGDPA && nextGipa && inst) {
-            nextGDPA = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
-                nextGipa(inst, "vkGetDeviceProcAddr"));
-        }
-        if (!nextGetFmtProps && nextGipa && inst) {
-            nextGetFmtProps = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
-                nextGipa(inst, "vkGetPhysicalDeviceFormatProperties"));
-        }
+        resolveDeviceHelpers();
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (!nextGDPA) nextGDPA = g_fallbackGetDeviceProcAddr;
@@ -1851,6 +1893,7 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
             dev.physicalDevice = physicalDevice;
             dev.nextGetDeviceProcAddr = nextGDPA;
             dev.nextGetPhysicalDeviceFormatProperties = nextGetFmtProps;
+            dev.nextGetPhysicalDeviceImageFormatProperties2 = nextGetImgFmtProps2;
         }
         LogBridge("[RemixBridge-AMD] Sparse Wave32: vkCreateDevice ok (physDev=%p -> device=%p, mode=%s, addedExt=%d, mipgenFix=%d)\n",
                   (void*)physicalDevice, (void*)*pDevice, mode, addedExt ? 1 : 0, mipgenFixEnabled ? 1 : 0);
@@ -1870,6 +1913,7 @@ static VkResult VK_HOOK_CALL Hook_vkCreateImage(
 {
     PFN_vkCreateImage nextFn = nullptr;
     PFN_vkGetPhysicalDeviceFormatProperties getFmtProps = nullptr;
+    PFN_vkGetPhysicalDeviceImageFormatProperties2 getImageFmtProps2 = nullptr;
     VkPhysicalDevice physDev = nullptr;
     bool mipgenFixEnabled = false;
     {
@@ -1879,13 +1923,15 @@ static VkResult VK_HOOK_CALL Hook_vkCreateImage(
         if (it != g_eligibleDevices.end()) {
             nextFn = it->second.nextCreateImage;
             getFmtProps = it->second.nextGetPhysicalDeviceFormatProperties;
+            getImageFmtProps2 = it->second.nextGetPhysicalDeviceImageFormatProperties2;
             physDev = it->second.physicalDevice;
         }
         if (!nextFn) nextFn = g_fallbackCreateImage;
     }
     if (!nextFn) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
 
-    if (mipgenFixEnabled && shouldAddMipgenColorAttachment(pCreateInfo, getFmtProps, physDev)) {
+    if (mipgenFixEnabled &&
+        shouldAddMipgenColorAttachment(pCreateInfo, getFmtProps, getImageFmtProps2, physDev)) {
         VkImageCreateInfoLocal modified = *pCreateInfo;
         modified.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL;
         VkResult modRc = nextFn(device, &modified, pAllocator, pImage);
@@ -2231,6 +2277,20 @@ static PFN_vkVoidFunction VK_HOOK_CALL Hook_vkGetInstanceProcAddr(VkInstance ins
         std::lock_guard<std::mutex> lock(g_mutex);
         g_instances[instance].nextGetPhysicalDeviceFormatProperties =
             reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(nextFn);
+        return nextFn;
+    }
+    if (strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties2") == 0) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2 =
+            reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(nextFn);
+        return nextFn;
+    }
+    if (strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties2KHR") == 0) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2) {
+            g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2 =
+                reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(nextFn);
+        }
         return nextFn;
     }
     if (strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) {
