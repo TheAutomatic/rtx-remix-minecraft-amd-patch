@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Modified by TheAutomatic (2026) for AMD Radeon GPU compatibility (clean Vulkan
- * child swapchain, Win32 input/focus forwarding, SEH crash guard, direct
+ * child swapchain, Win32 input/focus forwarding, direct
  * OptiScaler.dll preloading, isolated VK_EXT_subgroup_size_control Wave32
  * RTX Sparse Rendering unlock, and vkCreateImage mipmap COLOR_ATTACHMENT_BIT fix). Upstream Apache-2.0 terms and NOTICE are
  * preserved in THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt
