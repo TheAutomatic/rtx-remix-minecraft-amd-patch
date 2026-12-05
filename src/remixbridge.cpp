@@ -1483,6 +1483,9 @@ static void handleGetPhysicalDeviceProperties2(VkPhysicalDevice physDev, void* p
         }
     }
 
+    // dxvk-remix reads the subgroup size only through VkPhysicalDeviceSubgroupProperties
+    // (DxvkAdapter::queryDeviceInfo, coreSubgroup). Its consumers are the sparse
+    // rendering "== 32" gate and a ">= 1" check, so 32 reaches no other shader.
     if (!subgroupProps) return;
 
     {
