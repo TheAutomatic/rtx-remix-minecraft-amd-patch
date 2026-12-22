@@ -51,6 +51,8 @@ jobs:
         Copy-Item LICENSE staging/
         Copy-Item NOTICE staging/
         Copy-Item THIRD_PARTY_LICENSES staging/THIRD_PARTY_LICENSES -Recurse -Force
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sign_pe.ps1 -Path staging
+        if ($LASTEXITCODE -ne 0) { throw "Authenticode self-signing failed (exit $LASTEXITCODE)." }
         Compress-Archive -Path staging/* -DestinationPath $zipName -Force
 
     - name: Upload Build Artifact
