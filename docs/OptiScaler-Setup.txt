@@ -1,0 +1,111 @@
+OptiScaler Configuration Guide for RTX Remix for Minecraft (AMD Radeon)
+Repository: https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch
+========================================================================
+
+[English]
+Version compatibility:
+- This v0.2.0 patch targets official RTX Remix for Minecraft v0.2.0
+  (Remix API 0.19.0) ONLY (Fabric / Forge / NeoForge on Minecraft 1.21.1).
+- Users who have NOT upgraded to v0.2.0 (still on v0.1.1 / Remix API 0.16.1)
+  must use patch v0.1.1-amd.4 instead:
+  https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch/releases/tag/v0.1.1-amd.4
+
+MANDATORY first-launch order (IMPORTANT!):
+- After installing official RTX Remix for Minecraft v0.2.0, you MUST launch
+  Minecraft once and EXIT the game BEFORE installing remixbridge.dll, OptiScaler,
+  or OtterRR!
+- Verified testing shows that installing plugins or this patch before the first
+  v0.2.0 launch causes the mod to wipe/clear plugins inside `remix-sdk/` during
+  initial extraction. Launch once, exit, and only then install the patch/plugins.
+
+Recommended companion plugin:
+- Strongly recommended: pair this patch with an AMD Ray Reconstruction plugin
+  such as OtterRR (formerly OpenRR-ASI):
+  https://github.com/TheAutomatic/OtterRR
+  RTX Remix requires in-game Ray Reconstruction enabled to activate Wave32
+  Sparse Rendering (~2.5x path-tracing core speedup, ~2x+ FPS, ~310 MB lower VRAM).
+
+OptiScaler.ini setup:
+This patch no longer bundles a replacement OptiScaler.ini so your official
+OptiScaler template, comments, and personal settings are preserved.
+
+Keep the official OptiScaler.ini inside <instance>/.minecraft/remix-sdk/
+and update the following keys:
+
+  [Spoofing]
+  ; Present NVIDIA Vendor ID (0x10de) to dxvk-remix to avoid AMD vendor-ID gates
+  Vulkan = true
+  ; Expose NVX Vulkan extensions required by RTX Remix DLSS / Ray Reconstruction checks
+  VulkanExtensionSpoofing = true
+
+  [Plugins]
+  ; Recent OptiScaler nightly builds already default `LoadAsiPlugins = auto` to true.
+  ; Only older OptiScaler builds need this set explicitly:
+  LoadAsiPlugins = true
+
+  ; Optional: if you disable Ray Reconstruction / OtterRR and want regular Vulkan
+  ; upscaling instead, set an upscaler backend such as ffx_12 or fsr22:
+  ; [Upscalers]
+  ; VulkanUpscaler = ffx_12
+
+Note on directory layout (OtterRR v2.x):
+- Keep OtterRR's full `OtterRR/` folder (shaders/, shaders-gfx11/, aco/, patches/,
+  lang/, tools/) directly next to `OptiScaler.dll` inside `remix-sdk/`, place
+  `OtterRR.ini` beside `OptiScaler.ini`, and place `OtterRR.asi` in
+  `remix-sdk/OptiScaler/plugins/` (or the folder configured by `[Plugins] Path`).
+  Legacy OpenRR-ASI or other Ray Reconstruction ASI plugins follow the same layout
+  (e.g. `openrr-amd.asi` + `openrr-amd/`).
+- For full layout, `user.conf`, and `dxvk.conf` tuning, see the README:
+  https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch#english
+
+
+[中文说明]
+版本兼容提示：
+- 本 v0.2.0 补丁**仅适用于**官方 RTX Remix for Minecraft v0.2.0
+  （Remix API 0.19.0，支持 Minecraft 1.21.1 的 Fabric / Forge / NeoForge）。
+- 尚未升级到 v0.2.0（仍使用 v0.1.1 / Remix API 0.16.1）的用户，请改用
+  v0.1.1-amd.4 补丁：
+  https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch/releases/tag/v0.1.1-amd.4
+
+必看：首次启动顺序（非常重要！）：
+- 装好官方 RTX Remix for Minecraft v0.2.0 后，**必须先启动一次游戏并退出**，
+  然后再安装 remixbridge.dll、OptiScaler 与 OtterRR！
+- 已实测确认：如果在装好 v0.2.0 后先装插件再进游戏，首次启动解压新版
+  `remix-sdk/` 时会直接清空插件。务必先启动一次并完整退出，再安装补丁与插件。
+
+推荐配套插件：
+- **强烈建议**务必搭配 AMD 光线重建插件使用，例如 OtterRR（原 OpenRR-ASI）：
+  https://github.com/TheAutomatic/OtterRR
+  RTX Remix 需在游戏内开启光线重建才会激活 Wave32 稀疏光追（路径光追核心提速约
+  2.5 倍、游戏帧数翻倍以上、显存实降约 310 MB）。
+
+OptiScaler.ini 配置说明：
+本补丁不再随包提供用于覆盖的 OptiScaler.ini，以保留官方原版配置模板、
+注释以及你自己的其他设置。
+
+请保留 <实例目录>/.minecraft/remix-sdk/ 下的官方 OptiScaler.ini，
+仅需手动修改以下项：
+
+  [Spoofing]
+  ; 向 dxvk-remix 伪装 NVIDIA 厂商 ID (0x10de)，避开针对 AMD 的门禁与默认降级路径
+  Vulkan = true
+  ; 暴露 RTX Remix DLSS / 光线重建检测所需的 NVX Vulkan 扩展
+  VulkanExtensionSpoofing = true
+
+  [Plugins]
+  ; 新版 OptiScaler nightly 中 `LoadAsiPlugins = auto` 已默认等同于 true；
+  ; 仅在使用旧版 OptiScaler 时需要显式改为 true：
+  LoadAsiPlugins = true
+
+  ; 可选：若手动关闭光线重建 / OtterRR、仅使用普通 Vulkan 超分，可自行指定后端：
+  ; [Upscalers]
+  ; VulkanUpscaler = ffx_12
+
+目录结构提示（OtterRR v2.x）：
+- 请将完整的 `OtterRR/` 目录（含 shaders/、shaders-gfx11/、aco/、patches/、
+  lang/、tools/）直接放在 `remix-sdk/` 下与 `OptiScaler.dll` 同级，`OtterRR.ini`
+  与 `OptiScaler.ini` 同级，并将 `OtterRR.asi` 放在 `remix-sdk/OptiScaler/plugins/`
+  （或 `[Plugins] Path` 指定的插件目录）。旧版 OpenRR-ASI 或其他光线重建 ASI 插件
+  遵循相同摆放方式（如 `openrr-amd.asi` + `openrr-amd/`）。
+- 完整目录结构及 `user.conf` / `dxvk.conf` 调优参数见仓库 README：
+  https://github.com/TheAutomatic/rtx-remix-minecraft-amd-patch#chinese

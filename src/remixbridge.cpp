@@ -2,10 +2,9 @@
  * SPDX-FileCopyrightText: Copyright (c) 2024-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * SPDX-License-Identifier: Apache-2.0
  *
- * Modified by TheAutomatic (2026) for AMD Radeon GPU compatibility (clean Vulkan
- * child swapchain, Win32 input/focus forwarding, direct
- * OptiScaler.dll preloading, isolated VK_EXT_subgroup_size_control Wave32
- * RTX Sparse Rendering unlock, and vkCreateImage mipmap COLOR_ATTACHMENT_BIT fix). Upstream Apache-2.0 terms and NOTICE are
+ * Modified by TheAutomatic (2026) for AMD Radeon GPU compatibility (direct
+ * OptiScaler.dll preloading and isolated VK_EXT_subgroup_size_control Wave32
+ * RTX Sparse Rendering unlock). Upstream Apache-2.0 terms and NOTICE are
  * preserved in THIRD_PARTY_LICENSES/NVIDIA-rtx-remix-minecraft-Apache-2.0.txt
  * and NOTICE. Modifications by TheAutomatic and the compiled derivative binary
  * (remixbridge.dll) are licensed under PolyForm-Noncommercial-1.0.0 (see
@@ -34,7 +33,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
-#include <atomic>
 #include <mutex>
 #include <set>
 #include <string>
@@ -450,10 +448,11 @@ static auto remixCall(Call&& call) -> decltype(call()) {
     return decltype(call())();
 }
 
-// Tracy profiling: resolve ___tracy_* symbols from d3d9.dll at runtime so
+// Tracy profiling: resolve ___tracy_* symbols from the runtime at run time so
 // Java zones appear on the same timeline as dxvk-remix zones. We can't use
 // TRACY_IMPORTS because we link against the Windows SDK d3d9.lib which
-// doesn't contain Tracy symbols.
+// doesn't contain Tracy symbols. A Tracy-enabled runtime has one client,
+// exported by d3d9.dll or by the usdg.dll it imports.
 struct TracyCZoneCtx { uint32_t id; int active; };
 
 using FnAllocSrclocName = uint64_t(*)(uint32_t line, const char* source, size_t sourceSz,
@@ -478,6 +477,9 @@ static bool                 s_tracyResolved = false;
 static bool                 s_tracyAvailable = false;
 static bool                 s_tracyEnabled = false;
 
+// The runtime modules that can export the Tracy client, in lookup order.
+static const char* const TRACY_CLIENT_MODULES[] = { "d3d9.dll", "usdg.dll" };
+
 static void resetTracyFunctionsLocked() {
     s_allocSrclocName = nullptr;
     s_emitZoneBeginAlloc = nullptr;
@@ -494,16 +496,27 @@ static bool initTracyFunctionsLocked() {
     if (!s_tracyEnabled) return false;
     if (s_tracyResolved) return s_tracyAvailable;
 
-    HMODULE d3d9 = GetModuleHandleA("d3d9.dll");
-    if (!d3d9) return false;
+    if (!GetModuleHandleA("d3d9.dll")) return false;
 
-    s_allocSrclocName    = (FnAllocSrclocName)   GetProcAddress(d3d9, "___tracy_alloc_srcloc_name");
-    s_emitZoneBeginAlloc = (FnEmitZoneBeginAlloc)GetProcAddress(d3d9, "___tracy_emit_zone_begin_alloc");
-    s_emitZoneEnd        = (FnEmitZoneEnd)       GetProcAddress(d3d9, "___tracy_emit_zone_end");
-    s_setThreadName      = (FnSetThreadName)     GetProcAddress(d3d9, "___tracy_set_thread_name");
-    s_emitPlot           = (FnEmitPlot)          GetProcAddress(d3d9, "___tracy_emit_plot");
-    s_emitMessage        = (FnEmitMessage)       GetProcAddress(d3d9, "___tracy_emit_message");
-    s_emitFrameMark      = (FnEmitFrameMark)     GetProcAddress(d3d9, "___tracy_emit_frame_mark");
+    // usdg.dll is a static import of d3d9.dll, so it is loaded whenever d3d9.dll is.
+    HMODULE client = nullptr;
+    for (const char* name : TRACY_CLIENT_MODULES) {
+        HMODULE module = GetModuleHandleA(name);
+        if (module && GetProcAddress(module, "___tracy_emit_zone_begin_alloc")) {
+            client = module;
+            break;
+        }
+    }
+
+    if (client) {
+        s_allocSrclocName    = (FnAllocSrclocName)   GetProcAddress(client, "___tracy_alloc_srcloc_name");
+        s_emitZoneBeginAlloc = (FnEmitZoneBeginAlloc)GetProcAddress(client, "___tracy_emit_zone_begin_alloc");
+        s_emitZoneEnd        = (FnEmitZoneEnd)       GetProcAddress(client, "___tracy_emit_zone_end");
+        s_setThreadName      = (FnSetThreadName)     GetProcAddress(client, "___tracy_set_thread_name");
+        s_emitPlot           = (FnEmitPlot)          GetProcAddress(client, "___tracy_emit_plot");
+        s_emitMessage        = (FnEmitMessage)       GetProcAddress(client, "___tracy_emit_message");
+        s_emitFrameMark      = (FnEmitFrameMark)     GetProcAddress(client, "___tracy_emit_frame_mark");
+    }
 
     s_tracyAvailable = s_allocSrclocName && s_emitZoneBeginAlloc && s_emitZoneEnd;
     s_tracyResolved = true;
@@ -652,7 +665,7 @@ bool setJavaInstanceField(JNIEnv *env, jclass java_class,
 template <>
 bool setJavaInstanceField(JNIEnv *env, jclass java_class,
                           jobject java_dstInstance, const char *java_fieldName,
-                          remixapi_TextureFormat *c_srcValue) {
+                          remixapi_ImageFormat *c_srcValue) {
   static_assert(sizeof(*c_srcValue) == sizeof(int32_t), "Size mismatch");
   return setJavaInstanceField<int32_t>(env, java_class, java_dstInstance,
                                        java_fieldName, (int32_t *)c_srcValue);
@@ -668,13 +681,8 @@ static std::wstring wideString(JNIEnv* env, jstring jText)
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// AMD RX 9070 XT Clean HWND Presentation Target & Fallback
+// AMD Diagnostic Logging
 // ════════════════════════════════════════════════════════════════════════════
-static HWND s_origHwnd = nullptr;
-static HWND s_cleanHwnd = nullptr;
-static ATOM s_cleanWndClass = 0;
-static bool s_isChild = false;
-static bool s_wasHostActive = false;
 static bool s_logDirReady = false;
 static std::mutex s_logMutex;
 
@@ -702,161 +710,22 @@ static void LogBridge(const char* fmt, ...) {
     }
 }
 
-static LRESULT CALLBACK CleanWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        BeginPaint(hwnd, &ps);
-        EndPaint(hwnd, &ps);
-        return 0;
-    }
-    case WM_ACTIVATE:
-        if (LOWORD(wParam) == WA_INACTIVE && !s_isChild) {
-            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        return 0;
-
-    case WM_NCHITTEST:
-        // Mouse input belongs to the GLFW host window underneath.
-        return HTTRANSPARENT;
-
-    case WM_MOUSEACTIVATE:
-        return MA_NOACTIVATE;
-
-    case WM_SETFOCUS:
-        if (s_origHwnd && IsWindow(s_origHwnd)) {
-            DWORD targetTid = GetWindowThreadProcessId(s_origHwnd, nullptr);
-            if (targetTid == GetCurrentThreadId()) {
-                SetFocus(s_origHwnd);
-            }
-        }
-        return 0;
-
-    case WM_DESTROY:
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-static HWND EnsureCleanWindow(HWND hostHwnd) {
-    if (s_cleanHwnd && IsWindow(s_cleanHwnd)) {
-        return s_cleanHwnd;
-    }
-
-    HINSTANCE hInst = GetModuleHandleW(nullptr);
-
-    if (!s_cleanWndClass) {
-        WNDCLASSEXW wc = {};
-        wc.cbSize        = sizeof(wc);
-        wc.style         = CS_HREDRAW | CS_VREDRAW;
-        wc.lpfnWndProc   = CleanWndProc;
-        wc.hInstance     = hInst;
-        wc.hCursor       = nullptr;
-        wc.hbrBackground = nullptr;
-        wc.lpszClassName = L"MinecraftRemixCleanPresentationWindow";
-
-        s_cleanWndClass = RegisterClassExW(&wc);
-        if (!s_cleanWndClass && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-            LogBridge("[RemixBridge-AMD] RegisterClassExW failed: %lu\n", GetLastError());
-            return nullptr;
-        }
-    }
-
-    RECT rc = { 0, 0, 1280, 720 };
-    if (hostHwnd && IsWindow(hostHwnd)) {
-        GetClientRect(hostHwnd, &rc);
-    }
-    int width = rc.right - rc.left;
-    int height = rc.bottom - rc.top;
-    if (width <= 0) width = 1280;
-    if (height <= 0) height = 720;
-
-    HWND hwnd = nullptr;
-    if (hostHwnd && IsWindow(hostHwnd)) {
-        hwnd = CreateWindowExW(
-            0,
-            L"MinecraftRemixCleanPresentationWindow",
-            L"Minecraft RTX Remix Presenter",
-            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
-            0, 0,
-            width, height,
-            hostHwnd,
-            nullptr, hInst, nullptr
-        );
-        s_isChild = (hwnd != nullptr);
-    }
-
-    if (!hwnd) {
-        POINT pt = { 0, 0 };
-        if (hostHwnd && IsWindow(hostHwnd)) {
-            ClientToScreen(hostHwnd, &pt);
-        }
-        hwnd = CreateWindowExW(
-            WS_EX_NOACTIVATE,
-            L"MinecraftRemixCleanPresentationWindow",
-            L"Minecraft RTX Remix Presenter",
-            WS_POPUP | WS_VISIBLE,
-            pt.x, pt.y,
-            width, height,
-            hostHwnd,
-            nullptr, hInst, nullptr
-        );
-        s_isChild = false;
-    }
-
-    if (hwnd) {
-        ShowWindow(hwnd, SW_SHOWNA);
-        UpdateWindow(hwnd);
-        LogBridge("[RemixBridge-AMD] Created %s presentation HWND %p (%dx%d)\n",
-                  s_isChild ? "WS_CHILD" : "WS_POPUP", hwnd, width, height);
-    } else {
-        LogBridge("[RemixBridge-AMD] CreateWindowExW failed: %lu\n", GetLastError());
-    }
-
-    s_cleanHwnd = hwnd;
-    return hwnd;
-}
-
-static void DestroyCleanWindow() {
-    if (s_cleanHwnd && IsWindow(s_cleanHwnd)) {
-        ShowWindow(s_cleanHwnd, SW_HIDE);
-        DestroyWindow(s_cleanHwnd);
-    }
-    s_cleanHwnd = nullptr;
-    s_isChild = false;
-}
-
 // ════════════════════════════════════════════════════════════════════════════
-// AMD Sparse Rendering Wave32 + Mipmap Color-Attachment Vulkan Hook
-// (isolated to d3d9.dll IAT)
+// AMD Sparse Rendering Wave32 Vulkan Hook (isolated to d3d9.dll IAT)
 //
-// 1. Wave32 Sparse Rendering:
-//    RTX Remix's isSparseRenderingSupported() requires VkPhysicalDeviceSubgroupProperties
-//    ::subgroupSize == 32, and its compact_active_pixels.comp.slang compute shader
-//    (LocalSize 32x32x1 + OpGroupNonUniformBallot) assumes Wave32 lane masks.
-//    On AMD RDNA GPUs reporting default subgroupSize=64 with subgroupSizeControl
-//    supporting Wave32, we patch ONLY d3d9.dll's vulkan-1.dll!vkGetInstanceProcAddr
-//    IAT slot so d3d9.dll sees subgroupSize=32, enables subgroupSizeControl +
-//    computeFullSubgroups cleanly without VUID conflicts (coexisting with
-//    OptiScaler VulkanExtensionSpoofing, OpenRR PrepareVkDevice, and RedRT),
-//    and forces requiredSubgroupSize=32 + REQUIRE_FULL_SUBGROUPS_BIT exclusively
-//    on the matched compact_active_pixels compute pipeline.
+// RTX Remix's isSparseRenderingSupported() requires VkPhysicalDeviceSubgroupProperties
+// ::subgroupSize == 32, and its compact_active_pixels.comp.slang compute shader
+// (LocalSize 32x32x1 + OpGroupNonUniformBallot) assumes Wave32 lane masks.
+// On AMD RDNA GPUs reporting default subgroupSize=64 with subgroupSizeControl
+// supporting Wave32, we patch ONLY d3d9.dll's vulkan-1.dll!vkGetInstanceProcAddr
+// IAT slot so d3d9.dll sees subgroupSize=32, enables subgroupSizeControl +
+// computeFullSubgroups cleanly without VUID conflicts (coexisting with
+// OptiScaler VulkanExtensionSpoofing, OpenRR PrepareVkDevice, and RedRT),
+// and forces requiredSubgroupSize=32 + REQUIRE_FULL_SUBGROUPS_BIT exclusively
+// on the matched compact_active_pixels compute pipeline.
 //
-// 2. Mipmap Color-Attachment Fix (VUID-00877 / VUID-00895):
-//    dxvk-remix's CreateTextureFromMemory creates [Remix API memory texture] with
-//    TRANSFER_SRC|TRANSFER_DST|SAMPLED (missing COLOR_ATTACHMENT_BIT) and then runs
-//    DxvkContext::generateMipmaps rendering into Mip 1+ as COLOR_ATTACHMENT_OPTIMAL.
-//    AMD RDNA drivers silently drop CB writes without COLOR_ATTACHMENT_BIT, leaving
-//    distant terrain pitch-black/mirror-like and distant emissives dark. We add
-//    COLOR_ATTACHMENT_BIT on format-validated 2D OPTIMAL mipmapped sampled+transfer-dst
-//    images with transparent fallback on driver rejection (100% idempotent with RedRT).
-//
-// Kill switches:
+// Kill switch:
 //   REMIX_AMD_SPARSE_WAVE32=0 -> disable Wave32 sparse unlock
-//   REMIX_AMD_MIPGEN_FIX=0    -> disable vkCreateImage mipgen COLOR_ATTACHMENT_BIT fix
 // ════════════════════════════════════════════════════════════════════════════
 namespace amd_sparse_wave32 {
 
@@ -878,8 +747,6 @@ using VkShaderModule   = uint64_t;
 using VkPipelineCache  = uint64_t;
 using VkPipelineLayout = uint64_t;
 using VkPipeline       = uint64_t;
-using VkImage          = uint64_t;
-using VkFormat         = int32_t;
 
 using PFN_vkVoidFunction = void (VK_HOOK_CALL *)(void);
 
@@ -893,33 +760,9 @@ static constexpr uint32_t VK_SHADER_STAGE_COMPUTE_BIT_LOCAL = 0x00000020u;
 static constexpr uint32_t VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT_LOCAL = 0x00000001u;
 static constexpr uint32_t VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT_LOCAL      = 0x00000002u;
 
-static constexpr uint32_t VK_IMAGE_TYPE_2D_LOCAL       = 1u;
-static constexpr uint32_t VK_IMAGE_TILING_OPTIMAL_LOCAL = 0u;
-static constexpr uint32_t VK_SAMPLE_COUNT_1_BIT_LOCAL  = 0x00000001u;
-
-static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_BINDING_BIT_LOCAL              = 0x00000001u;
-static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT_LOCAL            = 0x00000002u;
-static constexpr VkFlags VK_IMAGE_CREATE_SPARSE_ALIASED_BIT_LOCAL              = 0x00000004u;
-static constexpr VkFlags VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_LOCAL = 0x00000080u;
-static constexpr VkFlags VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT_LOCAL              = 0x00000008u;
-static constexpr VkFlags VK_IMAGE_CREATE_EXTENDED_USAGE_BIT_LOCAL              = 0x00000100u;
-static constexpr VkFlags VK_IMAGE_CREATE_DISJOINT_BIT_LOCAL                    = 0x00000200u;
-static constexpr VkFlags VK_IMAGE_CREATE_ALIAS_BIT_LOCAL                       = 0x00000400u;
-
-static constexpr VkFlags VK_IMAGE_USAGE_TRANSFER_DST_BIT_LOCAL             = 0x00000002u;
-static constexpr VkFlags VK_IMAGE_USAGE_SAMPLED_BIT_LOCAL                  = 0x00000004u;
-static constexpr VkFlags VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL         = 0x00000010u;
-static constexpr VkFlags VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT_LOCAL = 0x00000020u;
-static constexpr VkFlags VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT_LOCAL     = 0x00000040u;
-
-static constexpr VkFlags VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT_LOCAL = 0x00000080u;
-
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_FEATURES_2                         = 1000059000u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2                       = 1000059001u;
-static constexpr VkStructureType VK_STYPE_IMAGE_FORMAT_PROPERTIES_2                          = 1000059003u;
-static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2                = 1000059004u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES                = 1000094000u;
-static constexpr VkStructureType VK_STYPE_IMAGE_FORMAT_LIST_CREATE_INFO                      = 1000147000u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES   = 1000225000u;
 static constexpr VkStructureType VK_STYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CI    = 1000225001u;
 static constexpr VkStructureType VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES     = 1000225002u;
@@ -1076,67 +919,6 @@ struct VkComputePipelineCreateInfo {
     int32_t                         basePipelineIndex;
 };
 
-struct VkExtent3DLocal {
-    uint32_t width;
-    uint32_t height;
-    uint32_t depth;
-};
-
-struct VkFormatPropertiesLocal {
-    VkFlags linearTilingFeatures;
-    VkFlags optimalTilingFeatures;
-    VkFlags bufferFeatures;
-};
-
-struct VkImageFormatPropertiesLocal {
-    VkExtent3DLocal maxExtent;
-    uint32_t        maxMipLevels;
-    uint32_t        maxArrayLayers;
-    VkFlags         sampleCounts;
-    uint64_t        maxResourceSize;
-};
-
-struct VkPhysicalDeviceImageFormatInfo2Local {
-    VkStructureType sType;
-    const void*     pNext;
-    VkFormat        format;
-    uint32_t        type;
-    uint32_t        tiling;
-    VkFlags         usage;
-    VkFlags         flags;
-};
-
-struct VkImageFormatProperties2Local {
-    VkStructureType              sType;
-    void*                        pNext;
-    VkImageFormatPropertiesLocal imageFormatProperties;
-};
-
-struct VkImageFormatListCreateInfoLocal {
-    VkStructureType sType;
-    const void*     pNext;
-    uint32_t        viewFormatCount;
-    const VkFormat* pViewFormats;
-};
-
-struct VkImageCreateInfoLocal {
-    VkStructureType sType;
-    const void*     pNext;
-    VkFlags         flags;
-    uint32_t        imageType;
-    VkFormat        format;
-    VkExtent3DLocal extent;
-    uint32_t        mipLevels;
-    uint32_t        arrayLayers;
-    uint32_t        samples;
-    uint32_t        tiling;
-    VkFlags         usage;
-    uint32_t        sharingMode;
-    uint32_t        queueFamilyIndexCount;
-    const uint32_t* pQueueFamilyIndices;
-    uint32_t        initialLayout;
-};
-
 #if defined(_M_X64) || defined(__x86_64__)
 static_assert(offsetof(VkPhysicalDeviceProperties2Local, apiVersion) == 16, "Properties2 layout");
 static_assert(offsetof(VkPhysicalDeviceSubgroupProperties, subgroupSize) == 16, "SubgroupProperties layout");
@@ -1149,19 +931,6 @@ static_assert(sizeof(VkShaderModuleCreateInfo) == 40, "VkShaderModuleCreateInfo 
 static_assert(sizeof(VkPipelineShaderStageCreateInfo) == 48, "VkPipelineShaderStageCreateInfo size");
 static_assert(sizeof(VkPipelineShaderStageRequiredSubgroupSizeCreateInfo) == 24, "RequiredSubgroupSizeCI size");
 static_assert(sizeof(VkComputePipelineCreateInfo) == 96, "VkComputePipelineCreateInfo size");
-static_assert(sizeof(VkFormatPropertiesLocal) == 12, "VkFormatPropertiesLocal size");
-static_assert(offsetof(VkFormatPropertiesLocal, optimalTilingFeatures) == 4, "VkFormatPropertiesLocal optimal offset");
-static_assert(sizeof(VkImageFormatPropertiesLocal) == 32, "VkImageFormatPropertiesLocal size");
-static_assert(offsetof(VkImageFormatPropertiesLocal, maxResourceSize) == 24, "VkImageFormatPropertiesLocal maxResourceSize offset");
-static_assert(sizeof(VkPhysicalDeviceImageFormatInfo2Local) == 40, "VkPhysicalDeviceImageFormatInfo2Local size");
-static_assert(offsetof(VkPhysicalDeviceImageFormatInfo2Local, usage) == 28, "VkPhysicalDeviceImageFormatInfo2Local usage offset");
-static_assert(sizeof(VkImageFormatProperties2Local) == 48, "VkImageFormatProperties2Local size");
-static_assert(offsetof(VkImageFormatProperties2Local, imageFormatProperties) == 16, "VkImageFormatProperties2Local props offset");
-static_assert(sizeof(VkImageFormatListCreateInfoLocal) == 32, "VkImageFormatListCreateInfoLocal size");
-static_assert(offsetof(VkImageFormatListCreateInfoLocal, pViewFormats) == 24, "VkImageFormatListCreateInfoLocal pViewFormats offset");
-static_assert(sizeof(VkImageCreateInfoLocal) == 88, "VkImageCreateInfoLocal size");
-static_assert(offsetof(VkImageCreateInfoLocal, usage) == 56, "VkImageCreateInfoLocal usage offset");
-static_assert(offsetof(VkImageCreateInfoLocal, initialLayout) == 80, "VkImageCreateInfoLocal initialLayout offset");
 #endif
 
 using PFN_vkGetInstanceProcAddr = PFN_vkVoidFunction (VK_HOOK_CALL *)(VkInstance, const char*);
@@ -1171,12 +940,9 @@ using PFN_vkDestroyInstance     = void (VK_HOOK_CALL *)(VkInstance, const void*)
 using PFN_vkEnumeratePhysicalDevices = VkResult (VK_HOOK_CALL *)(VkInstance, uint32_t*, VkPhysicalDevice*);
 using PFN_vkGetPhysicalDeviceProperties2 = void (VK_HOOK_CALL *)(VkPhysicalDevice, void*);
 using PFN_vkGetPhysicalDeviceFeatures2   = void (VK_HOOK_CALL *)(VkPhysicalDevice, void*);
-using PFN_vkGetPhysicalDeviceFormatProperties = void (VK_HOOK_CALL *)(VkPhysicalDevice, VkFormat, VkFormatPropertiesLocal*);
-using PFN_vkGetPhysicalDeviceImageFormatProperties2 = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const VkPhysicalDeviceImageFormatInfo2Local*, VkImageFormatProperties2Local*);
 using PFN_vkEnumerateDeviceExtensionProperties = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const char*, uint32_t*, VkExtensionProperties*);
 using PFN_vkCreateDevice        = VkResult (VK_HOOK_CALL *)(VkPhysicalDevice, const VkDeviceCreateInfo*, const void*, VkDevice*);
 using PFN_vkDestroyDevice       = void (VK_HOOK_CALL *)(VkDevice, const void*);
-using PFN_vkCreateImage         = VkResult (VK_HOOK_CALL *)(VkDevice, const VkImageCreateInfoLocal*, const void*, VkImage*);
 using PFN_vkCreateShaderModule  = VkResult (VK_HOOK_CALL *)(VkDevice, const VkShaderModuleCreateInfo*, const void*, VkShaderModule*);
 using PFN_vkDestroyShaderModule = void (VK_HOOK_CALL *)(VkDevice, VkShaderModule, const void*);
 using PFN_vkCreateComputePipelines = VkResult (VK_HOOK_CALL *)(VkDevice, VkPipelineCache, uint32_t, const VkComputePipelineCreateInfo*, const void*, VkPipeline*);
@@ -1189,8 +955,6 @@ struct InstanceDispatch {
     PFN_vkGetPhysicalDeviceProperties2     nextGetPhysicalDeviceProperties2KHR = nullptr;
     PFN_vkGetPhysicalDeviceFeatures2       nextGetPhysicalDeviceFeatures2 = nullptr;
     PFN_vkGetPhysicalDeviceFeatures2       nextGetPhysicalDeviceFeatures2KHR = nullptr;
-    PFN_vkGetPhysicalDeviceFormatProperties nextGetPhysicalDeviceFormatProperties = nullptr;
-    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetPhysicalDeviceImageFormatProperties2 = nullptr;
     PFN_vkEnumerateDeviceExtensionProperties nextEnumerateDeviceExtensionProperties = nullptr;
     PFN_vkCreateDevice                     nextCreateDevice = nullptr;
     PFN_vkGetDeviceProcAddr                nextGetDeviceProcAddr = nullptr;
@@ -1203,12 +967,7 @@ struct EligiblePhysDev {
 };
 
 struct EligibleDevice {
-    bool                                    wave32Eligible = false;
-    VkPhysicalDevice                        physicalDevice = nullptr;
     PFN_vkGetDeviceProcAddr                 nextGetDeviceProcAddr = nullptr;
-    PFN_vkGetPhysicalDeviceFormatProperties nextGetPhysicalDeviceFormatProperties = nullptr;
-    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetPhysicalDeviceImageFormatProperties2 = nullptr;
-    PFN_vkCreateImage                       nextCreateImage = nullptr;
     PFN_vkCreateShaderModule                nextCreateShaderModule = nullptr;
     PFN_vkDestroyShaderModule               nextDestroyShaderModule = nullptr;
     PFN_vkCreateComputePipelines            nextCreateComputePipelines = nullptr;
@@ -1237,16 +996,11 @@ static ULONG_PTR* g_patchedIatSlot = nullptr;
 static PFN_vkGetInstanceProcAddr g_nextGetInstanceProcAddr = nullptr;
 static PFN_vkCreateInstance      g_nextCreateInstance = nullptr;
 static PFN_vkGetDeviceProcAddr   g_fallbackGetDeviceProcAddr = nullptr;
-static PFN_vkCreateImage         g_fallbackCreateImage = nullptr;
 static PFN_vkCreateShaderModule  g_fallbackCreateShaderModule = nullptr;
 static PFN_vkDestroyShaderModule g_fallbackDestroyShaderModule = nullptr;
 static PFN_vkCreateComputePipelines g_fallbackCreateComputePipelines = nullptr;
 static PFN_vkDestroyDevice       g_fallbackDestroyDevice = nullptr;
 static VkInstance g_latestInstance = nullptr;
-static bool       g_sparseWave32Enabled = true;
-static bool       g_mipgenFixEnabled = true;
-static std::atomic<uint64_t> g_mipgenColorAttachHits{0};
-static std::atomic<uint64_t> g_mipgenColorAttachFallbacks{0};
 
 static std::unordered_map<VkInstance, InstanceDispatch>     g_instances;
 static std::unordered_map<VkPhysicalDevice, VkInstance>     g_physDevToInstance;
@@ -1271,94 +1025,6 @@ static bool isEnvFlagDefaultOn(const char* envName, const char* label) {
         return false;
     }
     return true;
-}
-
-static bool shouldAddMipgenColorAttachment(
-    const VkImageCreateInfoLocal* ci,
-    PFN_vkGetPhysicalDeviceFormatProperties getFmtProps,
-    PFN_vkGetPhysicalDeviceImageFormatProperties2 getImageFmtProps2,
-    VkPhysicalDevice physDev)
-{
-    if (!ci || !getFmtProps || !getImageFmtProps2 || !physDev) return false;
-    if (ci->imageType != VK_IMAGE_TYPE_2D_LOCAL ||
-        ci->tiling != VK_IMAGE_TILING_OPTIMAL_LOCAL ||
-        ci->mipLevels <= 1u ||
-        ci->samples != VK_SAMPLE_COUNT_1_BIT_LOCAL) {
-        return false;
-    }
-    const VkFlags usage = ci->usage;
-    if ((usage & VK_IMAGE_USAGE_SAMPLED_BIT_LOCAL) == 0u ||
-        (usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT_LOCAL) == 0u ||
-        (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL) != 0u ||
-        (usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT_LOCAL) != 0u ||
-        (usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT_LOCAL) != 0u) {
-        return false;
-    }
-    static constexpr VkFlags kDisallowedFlags =
-        VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_LOCAL |
-        VK_IMAGE_CREATE_SPARSE_BINDING_BIT_LOCAL |
-        VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT_LOCAL |
-        VK_IMAGE_CREATE_SPARSE_ALIASED_BIT_LOCAL |
-        VK_IMAGE_CREATE_DISJOINT_BIT_LOCAL |
-        VK_IMAGE_CREATE_ALIAS_BIT_LOCAL;
-    if ((ci->flags & kDisallowedFlags) != 0u) {
-        return false;
-    }
-
-    // Only a standalone VkImageFormatListCreateInfo can be forwarded safely to
-    // vkGetPhysicalDeviceImageFormatProperties2; reject any other pNext struct.
-    const VkImageFormatListCreateInfoLocal* fmtList = nullptr;
-    if (ci->pNext) {
-        const auto* node = reinterpret_cast<const VkBaseInStructure*>(ci->pNext);
-        if (node->sType != VK_STYPE_IMAGE_FORMAT_LIST_CREATE_INFO || node->pNext) {
-            return false;
-        }
-        fmtList = reinterpret_cast<const VkImageFormatListCreateInfoLocal*>(node);
-    }
-
-    VkFormatPropertiesLocal fp = {};
-    getFmtProps(physDev, ci->format, &fp);
-    if ((fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT_LOCAL) == 0u) {
-        return false;
-    }
-
-    // Views inherit the image usage, so every possible view format needs
-    // COLOR_ATTACHMENT support. Without a format list those are unknown.
-    const bool hasFmtList = fmtList && fmtList->viewFormatCount > 0u;
-    if ((ci->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT_LOCAL) != 0u && !hasFmtList) {
-        return false;
-    }
-    if (hasFmtList) {
-        if (!fmtList->pViewFormats) return false;
-        for (uint32_t i = 0; i < fmtList->viewFormatCount; ++i) {
-            VkFormatPropertiesLocal vfp = {};
-            getFmtProps(physDev, fmtList->pViewFormats[i], &vfp);
-            if ((vfp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT_LOCAL) == 0u) {
-                return false;
-            }
-        }
-    }
-
-    VkPhysicalDeviceImageFormatInfo2Local query = {};
-    query.sType  = VK_STYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
-    query.pNext  = fmtList;
-    query.format = ci->format;
-    query.type   = ci->imageType;
-    query.tiling = ci->tiling;
-    query.usage  = usage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL;
-    query.flags  = ci->flags;
-    VkImageFormatProperties2Local props = {};
-    props.sType = VK_STYPE_IMAGE_FORMAT_PROPERTIES_2;
-    if (getImageFmtProps2(physDev, &query, &props) != VK_SUCCESS_LOCAL) {
-        return false;
-    }
-    const auto& limits = props.imageFormatProperties;
-    return ci->extent.width <= limits.maxExtent.width &&
-           ci->extent.height <= limits.maxExtent.height &&
-           ci->extent.depth <= limits.maxExtent.depth &&
-           ci->mipLevels <= limits.maxMipLevels &&
-           ci->arrayLayers <= limits.maxArrayLayers &&
-           (limits.sampleCounts & ci->samples) != 0u;
 }
 
 struct SpirvMatchResult {
@@ -1483,12 +1149,10 @@ static void handleGetPhysicalDeviceProperties2(VkPhysicalDevice physDev, void* p
     PFN_vkGetInstanceProcAddr nextGipa = nullptr;
     VkInstance inst = nullptr;
     uint32_t instApiVersion = 0;
-    bool sparseEnabled = false;
 
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         nextGipa = g_nextGetInstanceProcAddr;
-        sparseEnabled = g_sparseWave32Enabled;
         if (InstanceDispatch* d = findInstanceForPhysDevLocked(physDev, &inst)) {
             nextProps2 = isKhr ? d->nextGetPhysicalDeviceProperties2KHR
                                : d->nextGetPhysicalDeviceProperties2;
@@ -1507,7 +1171,7 @@ static void handleGetPhysicalDeviceProperties2(VkPhysicalDevice physDev, void* p
 
     if (!nextProps2) return;
     nextProps2(physDev, pProperties);
-    if (!pProperties || !sparseEnabled) return;
+    if (!pProperties) return;
 
     auto* props2 = reinterpret_cast<VkPhysicalDeviceProperties2Local*>(pProperties);
     VkPhysicalDeviceSubgroupProperties* subgroupProps = nullptr;
@@ -1750,72 +1414,28 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
 {
     PFN_vkCreateDevice nextCreateDevice = nullptr;
     PFN_vkGetDeviceProcAddr nextGDPA = nullptr;
-    PFN_vkGetPhysicalDeviceFormatProperties nextGetFmtProps = nullptr;
-    PFN_vkGetPhysicalDeviceImageFormatProperties2 nextGetImgFmtProps2 = nullptr;
     PFN_vkGetInstanceProcAddr nextGipa = nullptr;
     VkInstance inst = nullptr;
     bool isEligible = false;
-    bool mipgenFixEnabled = false;
     EligiblePhysDev physState = {};
 
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         nextGipa = g_nextGetInstanceProcAddr;
-        mipgenFixEnabled = g_mipgenFixEnabled;
         if (InstanceDispatch* d = findInstanceForPhysDevLocked(physicalDevice, &inst)) {
             nextCreateDevice = d->nextCreateDevice;
             nextGDPA = d->nextGetDeviceProcAddr;
-            nextGetFmtProps = d->nextGetPhysicalDeviceFormatProperties;
-            nextGetImgFmtProps2 = d->nextGetPhysicalDeviceImageFormatProperties2;
         }
-        if (g_sparseWave32Enabled) {
-            auto eit = g_eligiblePhysDevs.find(physicalDevice);
-            if (eit != g_eligiblePhysDevs.end()) {
-                isEligible = true;
-                physState = eit->second;
-            }
+        auto eit = g_eligiblePhysDevs.find(physicalDevice);
+        if (eit != g_eligiblePhysDevs.end()) {
+            isEligible = true;
+            physState = eit->second;
         }
     }
 
-    auto resolveDeviceHelpers = [&]() {
-        if (!nextGipa || !inst) return;
-        if (!nextGDPA) {
-            nextGDPA = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
-                nextGipa(inst, "vkGetDeviceProcAddr"));
-        }
-        if (!nextGetFmtProps) {
-            nextGetFmtProps = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
-                nextGipa(inst, "vkGetPhysicalDeviceFormatProperties"));
-        }
-        if (!nextGetImgFmtProps2) {
-            nextGetImgFmtProps2 = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
-                nextGipa(inst, "vkGetPhysicalDeviceImageFormatProperties2"));
-            if (!nextGetImgFmtProps2) {
-                nextGetImgFmtProps2 = reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
-                    nextGipa(inst, "vkGetPhysicalDeviceImageFormatProperties2KHR"));
-            }
-        }
-    };
-
     if (!nextCreateDevice) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
     if (!isEligible || !pCreateInfo) {
-        VkResult rc = nextCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
-        if (rc == VK_SUCCESS_LOCAL && pDevice && *pDevice && mipgenFixEnabled) {
-            resolveDeviceHelpers();
-            {
-                std::lock_guard<std::mutex> lock(g_mutex);
-                if (!nextGDPA) nextGDPA = g_fallbackGetDeviceProcAddr;
-                auto& dev = g_eligibleDevices[*pDevice];
-                dev.wave32Eligible = false;
-                dev.physicalDevice = physicalDevice;
-                dev.nextGetDeviceProcAddr = nextGDPA;
-                dev.nextGetPhysicalDeviceFormatProperties = nextGetFmtProps;
-                dev.nextGetPhysicalDeviceImageFormatProperties2 = nextGetImgFmtProps2;
-            }
-            LogBridge("[RemixBridge-AMD] Mipgen Fix: tracking device=%p (physDev=%p, wave32=0, fmtProps=%p, imgFmtProps2=%p)\n",
-                      (void*)*pDevice, (void*)physicalDevice, (void*)nextGetFmtProps, (void*)nextGetImgFmtProps2);
-        }
-        return rc;
+        return nextCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
     }
 
     VkPhysicalDeviceVulkan13Features* existingVk13 = nullptr;
@@ -1893,88 +1513,23 @@ static VkResult VK_HOOK_CALL Hook_vkCreateDevice(
     VkResult rc = nextCreateDevice(physicalDevice, &modifiedCI, pAllocator, pDevice);
 
     if (rc == VK_SUCCESS_LOCAL && pDevice && *pDevice) {
-        resolveDeviceHelpers();
+        if (!nextGDPA && nextGipa && inst) {
+            nextGDPA = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+                nextGipa(inst, "vkGetDeviceProcAddr"));
+        }
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (!nextGDPA) nextGDPA = g_fallbackGetDeviceProcAddr;
-            auto& dev = g_eligibleDevices[*pDevice];
-            dev.wave32Eligible = true;
-            dev.physicalDevice = physicalDevice;
-            dev.nextGetDeviceProcAddr = nextGDPA;
-            dev.nextGetPhysicalDeviceFormatProperties = nextGetFmtProps;
-            dev.nextGetPhysicalDeviceImageFormatProperties2 = nextGetImgFmtProps2;
+            g_eligibleDevices[*pDevice].nextGetDeviceProcAddr = nextGDPA;
         }
-        LogBridge("[RemixBridge-AMD] Sparse Wave32: vkCreateDevice ok (physDev=%p -> device=%p, mode=%s, addedExt=%d, mipgenFix=%d)\n",
-                  (void*)physicalDevice, (void*)*pDevice, mode, addedExt ? 1 : 0, mipgenFixEnabled ? 1 : 0);
+        LogBridge("[RemixBridge-AMD] Sparse Wave32: vkCreateDevice ok (physDev=%p -> device=%p, mode=%s, addedExt=%d)\n",
+                  (void*)physicalDevice, (void*)*pDevice, mode, addedExt ? 1 : 0);
     } else {
         LogBridge("[RemixBridge-AMD] Sparse Wave32: vkCreateDevice failed (physDev=%p, mode=%s, addedExt=%d, VkResult=%d)\n",
                   (void*)physicalDevice, mode, addedExt ? 1 : 0, (int)rc);
     }
 
     return rc;
-}
-
-static VkResult VK_HOOK_CALL Hook_vkCreateImage(
-    VkDevice device,
-    const VkImageCreateInfoLocal* pCreateInfo,
-    const void* pAllocator,
-    VkImage* pImage)
-{
-    PFN_vkCreateImage nextFn = nullptr;
-    PFN_vkGetPhysicalDeviceFormatProperties getFmtProps = nullptr;
-    PFN_vkGetPhysicalDeviceImageFormatProperties2 getImageFmtProps2 = nullptr;
-    VkPhysicalDevice physDev = nullptr;
-    bool mipgenFixEnabled = false;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        mipgenFixEnabled = g_mipgenFixEnabled;
-        auto it = g_eligibleDevices.find(device);
-        if (it != g_eligibleDevices.end()) {
-            nextFn = it->second.nextCreateImage;
-            getFmtProps = it->second.nextGetPhysicalDeviceFormatProperties;
-            getImageFmtProps2 = it->second.nextGetPhysicalDeviceImageFormatProperties2;
-            physDev = it->second.physicalDevice;
-        }
-        if (!nextFn) nextFn = g_fallbackCreateImage;
-    }
-    if (!nextFn) return VK_ERROR_INITIALIZATION_FAILED_LOCAL;
-
-    if (mipgenFixEnabled &&
-        shouldAddMipgenColorAttachment(pCreateInfo, getFmtProps, getImageFmtProps2, physDev)) {
-        VkImageCreateInfoLocal modified = *pCreateInfo;
-        modified.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT_LOCAL;
-        VkResult modRc = nextFn(device, &modified, pAllocator, pImage);
-        if (modRc == VK_SUCCESS_LOCAL) {
-            const uint64_t hit = g_mipgenColorAttachHits.fetch_add(1, std::memory_order_relaxed) + 1u;
-            if (hit <= 5u || (hit % 500u) == 0u) {
-                LogBridge("[RemixBridge-AMD] Mipgen Fix: added COLOR_ATTACHMENT_BIT "
-                          "(hit=%llu, format=%d, extent=%ux%u, mips=%u, usage=0x%x->0x%x)\n",
-                          (unsigned long long)hit,
-                          (int)pCreateInfo->format,
-                          pCreateInfo->extent.width,
-                          pCreateInfo->extent.height,
-                          pCreateInfo->mipLevels,
-                          (unsigned)pCreateInfo->usage,
-                          (unsigned)modified.usage);
-            }
-            return modRc;
-        }
-
-        const uint64_t fb = g_mipgenColorAttachFallbacks.fetch_add(1, std::memory_order_relaxed) + 1u;
-        if (fb <= 5u) {
-            LogBridge("[RemixBridge-AMD] Mipgen Fix: modified vkCreateImage failed "
-                      "(VkResult=%d, format=%d, extent=%ux%u, mips=%u) -> fallback to original (fallback=%llu)\n",
-                      (int)modRc,
-                      (int)pCreateInfo->format,
-                      pCreateInfo->extent.width,
-                      pCreateInfo->extent.height,
-                      pCreateInfo->mipLevels,
-                      (unsigned long long)fb);
-        }
-        return nextFn(device, pCreateInfo, pAllocator, pImage);
-    }
-
-    return nextFn(device, pCreateInfo, pAllocator, pImage);
 }
 
 static VkResult VK_HOOK_CALL Hook_vkCreateShaderModule(
@@ -2137,12 +1692,6 @@ static void VK_HOOK_CALL Hook_vkDestroyDevice(VkDevice device, const void* pAllo
         }
         if (!nextFn) nextFn = g_fallbackDestroyDevice;
     }
-    const uint64_t hits = g_mipgenColorAttachHits.load(std::memory_order_relaxed);
-    const uint64_t fallbacks = g_mipgenColorAttachFallbacks.load(std::memory_order_relaxed);
-    if (hits > 0 || fallbacks > 0) {
-        LogBridge("[RemixBridge-AMD] Mipgen Fix summary on vkDestroyDevice(%p): patched=%llu fallbacks=%llu\n",
-                  (void*)device, (unsigned long long)hits, (unsigned long long)fallbacks);
-    }
     if (nextFn) nextFn(device, pAllocator);
 }
 
@@ -2169,27 +1718,20 @@ static PFN_vkVoidFunction VK_HOOK_CALL Hook_vkGetDeviceProcAddr(VkDevice device,
         return nextFn;
     }
 
-    if (g_mipgenFixEnabled && strcmp(pName, "vkCreateImage") == 0) {
-        it->second.nextCreateImage = reinterpret_cast<PFN_vkCreateImage>(nextFn);
-        g_fallbackCreateImage = it->second.nextCreateImage;
-        return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkCreateImage);
+    if (strcmp(pName, "vkCreateShaderModule") == 0) {
+        it->second.nextCreateShaderModule = reinterpret_cast<PFN_vkCreateShaderModule>(nextFn);
+        g_fallbackCreateShaderModule = it->second.nextCreateShaderModule;
+        return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkCreateShaderModule);
     }
-    if (it->second.wave32Eligible) {
-        if (strcmp(pName, "vkCreateShaderModule") == 0) {
-            it->second.nextCreateShaderModule = reinterpret_cast<PFN_vkCreateShaderModule>(nextFn);
-            g_fallbackCreateShaderModule = it->second.nextCreateShaderModule;
-            return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkCreateShaderModule);
-        }
-        if (strcmp(pName, "vkDestroyShaderModule") == 0) {
-            it->second.nextDestroyShaderModule = reinterpret_cast<PFN_vkDestroyShaderModule>(nextFn);
-            g_fallbackDestroyShaderModule = it->second.nextDestroyShaderModule;
-            return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkDestroyShaderModule);
-        }
-        if (strcmp(pName, "vkCreateComputePipelines") == 0) {
-            it->second.nextCreateComputePipelines = reinterpret_cast<PFN_vkCreateComputePipelines>(nextFn);
-            g_fallbackCreateComputePipelines = it->second.nextCreateComputePipelines;
-            return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkCreateComputePipelines);
-        }
+    if (strcmp(pName, "vkDestroyShaderModule") == 0) {
+        it->second.nextDestroyShaderModule = reinterpret_cast<PFN_vkDestroyShaderModule>(nextFn);
+        g_fallbackDestroyShaderModule = it->second.nextDestroyShaderModule;
+        return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkDestroyShaderModule);
+    }
+    if (strcmp(pName, "vkCreateComputePipelines") == 0) {
+        it->second.nextCreateComputePipelines = reinterpret_cast<PFN_vkCreateComputePipelines>(nextFn);
+        g_fallbackCreateComputePipelines = it->second.nextCreateComputePipelines;
+        return reinterpret_cast<PFN_vkVoidFunction>(&Hook_vkCreateComputePipelines);
     }
     if (strcmp(pName, "vkDestroyDevice") == 0) {
         it->second.nextDestroyDevice = reinterpret_cast<PFN_vkDestroyDevice>(nextFn);
@@ -2282,26 +1824,6 @@ static PFN_vkVoidFunction VK_HOOK_CALL Hook_vkGetInstanceProcAddr(VkInstance ins
         g_instances[instance].nextGetPhysicalDeviceFeatures2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(nextFn);
         return nextFn;
     }
-    if (strcmp(pName, "vkGetPhysicalDeviceFormatProperties") == 0) {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_instances[instance].nextGetPhysicalDeviceFormatProperties =
-            reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(nextFn);
-        return nextFn;
-    }
-    if (strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties2") == 0) {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2 =
-            reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(nextFn);
-        return nextFn;
-    }
-    if (strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties2KHR") == 0) {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        if (!g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2) {
-            g_instances[instance].nextGetPhysicalDeviceImageFormatProperties2 =
-                reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(nextFn);
-        }
-        return nextFn;
-    }
     if (strcmp(pName, "vkEnumerateDeviceExtensionProperties") == 0) {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_instances[instance].nextEnumerateDeviceExtensionProperties = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(nextFn);
@@ -2330,14 +1852,11 @@ static void resetStateLocked() {
     g_nextGetInstanceProcAddr = nullptr;
     g_nextCreateInstance = nullptr;
     g_fallbackGetDeviceProcAddr = nullptr;
-    g_fallbackCreateImage = nullptr;
     g_fallbackCreateShaderModule = nullptr;
     g_fallbackDestroyShaderModule = nullptr;
     g_fallbackCreateComputePipelines = nullptr;
     g_fallbackDestroyDevice = nullptr;
     g_latestInstance = nullptr;
-    g_mipgenColorAttachHits.store(0, std::memory_order_relaxed);
-    g_mipgenColorAttachFallbacks.store(0, std::memory_order_relaxed);
     g_instances.clear();
     g_physDevToInstance.clear();
     g_eligiblePhysDevs.clear();
@@ -2377,9 +1896,7 @@ static ULONG_PTR* findModuleIatSlot(HMODULE mod, const char* targetDll, const ch
 
 static void install(HMODULE remixDll) {
     if (!remixDll) return;
-    const bool sparseEnabled = isEnvFlagDefaultOn("REMIX_AMD_SPARSE_WAVE32", "Sparse Wave32 Vulkan hook");
-    const bool mipgenEnabled = isEnvFlagDefaultOn("REMIX_AMD_MIPGEN_FIX", "Mipgen COLOR_ATTACHMENT_BIT Vulkan hook");
-    if (!sparseEnabled && !mipgenEnabled) return;
+    if (!isEnvFlagDefaultOn("REMIX_AMD_SPARSE_WAVE32", "Sparse Wave32 Vulkan hook")) return;
 
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -2387,8 +1904,6 @@ static void install(HMODULE remixDll) {
             return;
         }
         resetStateLocked();
-        g_sparseWave32Enabled = sparseEnabled;
-        g_mipgenFixEnabled = mipgenEnabled;
     }
 
     ULONG_PTR* slot = findModuleIatSlot(remixDll, "vulkan-1.dll", "vkGetInstanceProcAddr");
@@ -2425,8 +1940,8 @@ static void install(HMODULE remixDll) {
     DWORD dummyProt = 0;
     VirtualProtect(slot, sizeof(*slot), oldProt, &dummyProt);
 
-    LogBridge("[RemixBridge-AMD] Vulkan Hook: patched d3d9.dll IAT vulkan-1.dll!vkGetInstanceProcAddr (%p -> %p, sparseWave32=%d, mipgenFix=%d)\n",
-              origFn, (void*)&Hook_vkGetInstanceProcAddr, sparseEnabled ? 1 : 0, mipgenEnabled ? 1 : 0);
+    LogBridge("[RemixBridge-AMD] Vulkan Hook: patched d3d9.dll IAT vulkan-1.dll!vkGetInstanceProcAddr (%p -> %p, sparseWave32=1)\n",
+              origFn, (void*)&Hook_vkGetInstanceProcAddr);
 }
 
 // Restores d3d9.dll's IAT slot, unloads the module, then drops the dispatch state.
@@ -2472,11 +1987,11 @@ static jint initializeRuntime(const wchar_t* dllPath)
     else parentDir[0] = L'\0';
 
     if (parentDir[0] != L'\0') {
-        SetDllDirectoryW(parentDir);
-
-        // Pre-load Vulkan loader so Vulkan symbols are resident in the process
+        // Pre-load system Vulkan loader before adding parentDir to the DLL search path
         HMODULE hVk = LoadLibraryW(L"vulkan-1.dll");
         LogBridge("[RemixBridge-AMD] Pre-loaded vulkan-1.dll (handle: %p)\n", (void*)hVk);
+
+        SetDllDirectoryW(parentDir);
 
         // Explicitly pre-load single master OptiScaler.dll from parentDir
         wchar_t optiPath[MAX_PATH];
@@ -2744,40 +2259,18 @@ Java_com_nvidia_rtxremix_RemixBridge_startup(JNIEnv*, jclass,
     jboolean useRemixOwnedChildWindow)
 {
     if (!g_inited || !g_remix.Startup) return REMIXAPI_ERROR_CODE_NOT_INITIALIZED;
-    s_origHwnd = (HWND)(uintptr_t)hwnd;
-
     remixapi_StartupInfo info = {};
     info.sType                         = REMIXAPI_STRUCT_TYPE_STARTUP_INFO;
+    info.hwnd                          = (HWND)(uintptr_t)hwnd;
     info.disableSrgbConversionForOutput = disableSrgb;
     info.forceNoVkSwapchain            = forceNoVkSwapchain;
     info.editorModeEnabled             = editorMode;
     info.combineGuiInFinalColor        = combineGui;
     info.interopImage                  = interopImage;
     info.useRemixOwnedChildWindow      = useRemixOwnedChildWindow;
-
-    HWND targetHwnd = s_origHwnd;
-    if (!useRemixOwnedChildWindow) {
-        targetHwnd = EnsureCleanWindow(s_origHwnd);
-        if (!targetHwnd) targetHwnd = s_origHwnd;
-    }
-    info.hwnd = targetHwnd;
-
     remixapi_ErrorCode res = remixCall([&] { return g_remix.Startup(&info); });
-    LogBridge("[RemixBridge-AMD] g_remix.Startup returned %d (targetHwnd=%p, useRemixOwnedChildWindow=%d)\n",
-              (int)res, targetHwnd, (int)useRemixOwnedChildWindow);
-
-    if (res != REMIXAPI_ERROR_CODE_SUCCESS && useRemixOwnedChildWindow) {
-        LogBridge("[RemixBridge-AMD] Native child window Startup failed, retrying with s_cleanHwnd fallback...\n");
-        info.useRemixOwnedChildWindow = false;
-        targetHwnd = EnsureCleanWindow(s_origHwnd);
-        info.hwnd = targetHwnd ? targetHwnd : s_origHwnd;
-        res = remixCall([&] { return g_remix.Startup(&info); });
-        LogBridge("[RemixBridge-AMD] Fallback g_remix.Startup returned %d\n", (int)res);
-    }
-    if (res != REMIXAPI_ERROR_CODE_SUCCESS) {
-        DestroyCleanWindow();
-    }
-
+    LogBridge("[RemixBridge-AMD] g_remix.Startup returned %d (useRemixOwnedChildWindow=%d)\n",
+              (int)res, (int)useRemixOwnedChildWindow);
     return (jint)res;
 }
 
@@ -2794,9 +2287,6 @@ Java_com_nvidia_rtxremix_RemixBridge_shutdown(JNIEnv*, jclass)
         resetTracyFunctionsLocked();
     }
     jint rc = (jint)remixCall([&] { return shutdown(); });
-    // The runtime's swapchain targets the clean window until Shutdown returns.
-    DestroyCleanWindow();
-    s_wasHostActive = false;
     if (g_remixDll) {
         amd_sparse_wave32::unloadRemixDll(g_remixDll);
         g_remixDll = nullptr;
@@ -2825,73 +2315,9 @@ Java_com_nvidia_rtxremix_RemixBridge_present(JNIEnv*, jclass,
     jint disableCpuWaitForExternalSemaphores)
 {
     if (!g_inited || !g_remix.Present) return REMIXAPI_ERROR_CODE_NOT_INITIALIZED;
-
-    if (s_cleanHwnd && IsWindow(s_cleanHwnd) && s_origHwnd && IsWindow(s_origHwnd)) {
-        MSG msg;
-        while (PeekMessageW(&msg, s_cleanHwnd, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-
-        RECT hostRc = {};
-        GetClientRect(s_origHwnd, &hostRc);
-        int hostW = hostRc.right - hostRc.left;
-        int hostH = hostRc.bottom - hostRc.top;
-
-        if (hostW > 0 && hostH > 0) {
-            if (s_isChild) {
-                RECT curRc = {};
-                GetClientRect(s_cleanHwnd, &curRc);
-                if ((curRc.right - curRc.left) != hostW || (curRc.bottom - curRc.top) != hostH) {
-                    SetWindowPos(s_cleanHwnd, HWND_TOP, 0, 0, hostW, hostH,
-                                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
-                }
-            } else {
-                POINT pt = { 0, 0 };
-                ClientToScreen(s_origHwnd, &pt);
-                RECT curRc = {};
-                GetWindowRect(s_cleanHwnd, &curRc);
-
-                HWND fg = GetForegroundWindow();
-                bool isHostActive = (fg == s_origHwnd || fg == s_cleanHwnd ||
-                                     (s_origHwnd && IsChild(s_origHwnd, fg)));
-                bool isHostIconic = (s_origHwnd && IsIconic(s_origHwnd));
-
-                if (isHostIconic) {
-                    if (IsWindowVisible(s_cleanHwnd)) {
-                        ShowWindow(s_cleanHwnd, SW_HIDE);
-                    }
-                    s_wasHostActive = false;
-                } else {
-                    bool needMove = (curRc.left != pt.x || curRc.top != pt.y ||
-                                     (curRc.right - curRc.left) != hostW || (curRc.bottom - curRc.top) != hostH);
-                    bool needShow = !IsWindowVisible(s_cleanHwnd);
-                    bool activeChanged = (isHostActive != s_wasHostActive);
-                    bool isTopmost = (GetWindowLongPtrW(s_cleanHwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-                    s_wasHostActive = isHostActive;
-
-                    if (needMove || needShow || (activeChanged && isHostActive) || (!isHostActive && isTopmost)) {
-                        HWND insertAfter = isHostActive ? HWND_TOP : HWND_NOTOPMOST;
-                        UINT flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-                        if (!needMove) flags |= (SWP_NOMOVE | SWP_NOSIZE);
-                        if (!isHostActive && !isTopmost) flags |= SWP_NOZORDER;
-
-                        SetWindowPos(s_cleanHwnd, insertAfter, pt.x, pt.y, hostW, hostH, flags);
-                    }
-                }
-            }
-        }
-    }
-
-    HWND targetHwnd = (HWND)(uintptr_t)hwndOverride;
-    if (s_cleanHwnd && IsWindow(s_cleanHwnd) &&
-        (targetHwnd == nullptr || targetHwnd == s_origHwnd)) {
-        targetHwnd = s_cleanHwnd;
-    }
-
     remixapi_PresentInfo info = {};
     info.sType        = REMIXAPI_STRUCT_TYPE_PRESENT_INFO;
-    info.hwndOverride = targetHwnd;
+    info.hwndOverride = (HWND)(uintptr_t)hwndOverride;
     info.skipVulkanSwapchain = (bool)skipVulkanSwapchain;
     info.interopFlipY = (bool)interopFlipY;
     info.clientDoneSemaphore_ValueToWait = (uint64_t)clientDoneSemaphore_ValueToWait;
@@ -3050,7 +2476,7 @@ Java_com_nvidia_rtxremix_RemixBridge_createTextureFromMemory(JNIEnv* env, jclass
     info.pixelData = (const uint8_t*)env->GetDirectBufferAddress(pixelData);
     info.width     = (uint32_t)width;
     info.height    = (uint32_t)height;
-    info.format    = (remixapi_TextureFormat)format;
+    info.format    = (remixapi_ImageFormat)format;
     info.purpose   = (remixapi_TexturePurpose)purpose;
 
     remixapi_TextureHandle handle = nullptr;
@@ -3081,19 +2507,19 @@ Java_com_nvidia_rtxremix_RemixBridge_destroyTexture(JNIEnv*, jclass, jlong h)
     return (jint)remixCall([&] { return g_remix.DestroyTexture((remixapi_TextureHandle)(uintptr_t)h); });
 }
 
-// Returns bytes-per-pixel for a given remixapi_TextureFormat, or 0 for an
+// Returns bytes-per-pixel for a given remixapi_ImageFormat, or 0 for an
 // unrecognized format. Mirrors the table in the dxvk-side textureBytesPerPixel
 // helper; keep these in sync if the format enum grows.
-static uint32_t bytesPerPixel(remixapi_TextureFormat fmt) {
+static uint32_t bytesPerPixel(remixapi_ImageFormat fmt) {
     switch (fmt) {
-        case REMIXAPI_TEXTURE_FORMAT_RGBA8_UNORM:
-        case REMIXAPI_TEXTURE_FORMAT_RGBA8_SRGB:
-        case REMIXAPI_TEXTURE_FORMAT_BGRA8_UNORM:
-        case REMIXAPI_TEXTURE_FORMAT_BGRA8_SRGB:   return 4;
-        case REMIXAPI_TEXTURE_FORMAT_R8_UNORM:     return 1;
-        case REMIXAPI_TEXTURE_FORMAT_RG8_UNORM:    return 2;
-        case REMIXAPI_TEXTURE_FORMAT_RGBA16_SFLOAT: return 8;
-        case REMIXAPI_TEXTURE_FORMAT_RGBA32_SFLOAT: return 16;
+        case REMIXAPI_IMAGE_FORMAT_RGBA8_UNORM:
+        case REMIXAPI_IMAGE_FORMAT_RGBA8_SRGB:
+        case REMIXAPI_IMAGE_FORMAT_BGRA8_UNORM:
+        case REMIXAPI_IMAGE_FORMAT_BGRA8_SRGB:   return 4;
+        case REMIXAPI_IMAGE_FORMAT_R8_UNORM:     return 1;
+        case REMIXAPI_IMAGE_FORMAT_RG8_UNORM:    return 2;
+        case REMIXAPI_IMAGE_FORMAT_RGBA16_SFLOAT: return 8;
+        case REMIXAPI_IMAGE_FORMAT_RGBA32_SFLOAT: return 16;
         default: return 0;
     }
 }
@@ -3185,7 +2611,7 @@ Java_com_nvidia_rtxremix_RemixBridge_updateTextureFromMemory(JNIEnv* env, jclass
             return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
 
-        uint32_t bpp = bytesPerPixel((remixapi_TextureFormat)formats[(size_t)i]);
+        uint32_t bpp = bytesPerPixel((remixapi_ImageFormat)formats[(size_t)i]);
         if (bpp == 0) {
             return REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS;
         }
@@ -3230,7 +2656,7 @@ Java_com_nvidia_rtxremix_RemixBridge_updateTextureFromMemory(JNIEnv* env, jclass
         patch.height = (uint32_t)heights[(size_t)i];
         patch.pixelData = (const uint8_t*)pixelData;
         patch.rowPitch = (uint32_t)rowPitches[(size_t)i];
-        patch.format = (remixapi_TextureFormat)formats[(size_t)i];
+        patch.format = (remixapi_ImageFormat)formats[(size_t)i];
     }
 
     // Carve the flat patches[] buffer into per-entry sub-ranges. Entry pointers
@@ -3330,6 +2756,19 @@ Java_com_nvidia_rtxremix_RemixBridge_setCameraMediumMaterial(JNIEnv*, jclass, jl
     info.medium = (remixapi_MaterialHandle)(uintptr_t)materialHandle;
 
     return (jint)remixCall([&] { return g_remix.SetCameraMediumMaterial(&info); });
+}
+
+JNIEXPORT jint JNICALL
+Java_com_nvidia_rtxremix_RemixBridge_setWorldOrigin(JNIEnv*, jclass, jdouble x, jdouble y, jdouble z)
+{
+    if (!g_inited || !g_remix.SetWorldOrigin) return REMIXAPI_ERROR_CODE_NOT_INITIALIZED;
+
+    remixapi_WorldOriginInfo info = remixapi_WorldOriginInfo_init();
+    info.origin.x = x;
+    info.origin.y = y;
+    info.origin.z = z;
+
+    return (jint)remixCall([&] { return g_remix.SetWorldOrigin(&info); });
 }
 
 // ─── instances ───────────────────────────────────────────────────────────
