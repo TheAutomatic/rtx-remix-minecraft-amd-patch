@@ -15,15 +15,10 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-
-    - name: Setup MSVC
-      uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x64
+      uses: actions/checkout@v7
 
     - name: Setup JDK 21 (for JNI headers)
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: temurin
         java-version: "21"
@@ -42,12 +37,13 @@ jobs:
             $baseVer = $Matches[1]
         }
         $zipName = if ($baseVer) { "rtx-remix-minecraft-$baseVer-amd-patch.zip" } else { 'rtx-remix-minecraft-amd-patch.zip' }
-        $releaseTitle = if ($baseVer) { "RTX Remix for Minecraft $baseVer - AMD Patch" } else { 'RTX Remix for Minecraft - AMD Patch' }
+        $releaseTitle = if ($baseVer) { "RTX Remix for Minecraft $baseVer - AMD Patch ($($env:GITHUB_REF_NAME))" } else { 'RTX Remix for Minecraft - AMD Patch' }
         "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
         "release_title=$releaseTitle" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
         New-Item -ItemType Directory -Path staging -Force | Out-Null
         Copy-Item bin/remixbridge.dll staging/
-        Copy-Item config/OptiScaler.ini staging/
+        Copy-Item compat.json staging/
+        Copy-Item docs/OptiScaler-Setup.txt staging/
         Copy-Item LICENSE staging/
         Copy-Item NOTICE staging/
         Copy-Item THIRD_PARTY_LICENSES staging/THIRD_PARTY_LICENSES -Recurse -Force
@@ -56,7 +52,7 @@ jobs:
         Compress-Archive -Path staging/* -DestinationPath $zipName -Force
 
     - name: Upload Build Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: remixbridge-amd
         path: |
@@ -65,7 +61,7 @@ jobs:
 
     - name: Create GitHub Release
       if: startsWith(github.ref, 'refs/tags/')
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         name: ${{ steps.pkg.outputs.release_title }}
         files: ${{ steps.pkg.outputs.zip_name }}

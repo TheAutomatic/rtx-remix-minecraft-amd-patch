@@ -18,8 +18,6 @@ target_include_directories(remixbridge PRIVATE
 
 target_link_libraries(remixbridge PRIVATE
     opengl32
-    user32
-    gdi32
     dbghelp
 )
 

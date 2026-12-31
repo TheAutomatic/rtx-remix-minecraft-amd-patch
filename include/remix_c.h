@@ -69,8 +69,8 @@
 #define REMIXAPI_VERSION_GET_PATCH(version) (((uint64_t)(version)      ) & (uint64_t)0xFFFF)
 
 #define REMIXAPI_VERSION_MAJOR 0
-#define REMIXAPI_VERSION_MINOR 16
-#define REMIXAPI_VERSION_PATCH 1
+#define REMIXAPI_VERSION_MINOR 19
+#define REMIXAPI_VERSION_PATCH 0
 
 
 // External
@@ -143,14 +143,21 @@ extern "C" {
     REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_PARTICLE_SYSTEM_EXT    = 25,
     REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_GPU_INSTANCING_EXT     = 26,
     REMIXAPI_STRUCT_TYPE_CAMERA_MEDIUM_INFO                   = 27,
-    REMIXAPI_STRUCT_TYPE_TEXTURE_FROM_MEMORY_INFO             = 28,
-    REMIXAPI_STRUCT_TYPE_TEXTURE_PATCH_INFO                   = 29,
-    REMIXAPI_STRUCT_TYPE_SUBMIT_INFO                          = 30,
-    REMIXAPI_STRUCT_TYPE_CONFIG_VARIABLE_RESOLVED_INFO        = 31,
-    // NOTE: always leave ',' after the number, so the git diff is cleaner!
+    REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_PARTICLE_OBJECT_PICKING_EXT = 28,
+    REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_PARTICLE_SPAWN_DISTRIBUTION_EXT = 29,
+    REMIXAPI_STRUCT_TYPE_WATER_SIM_INFO                       = 30,
+    REMIXAPI_STRUCT_TYPE_WATER_DISTURBANCE_INFO               = 31,
+    REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_PARTICLE_SCREEN_SIZE_EXT = 32,
+    REMIXAPI_STRUCT_TYPE_INSTANCE_INFO_PARTICLE_SPAWN_MASK_EXT = 33,
+    REMIXAPI_STRUCT_TYPE_TEXTURE_FROM_MEMORY_INFO             = 34,
+    REMIXAPI_STRUCT_TYPE_TEXTURE_PATCH_INFO                   = 35,
+    REMIXAPI_STRUCT_TYPE_SUBMIT_INFO                          = 36,
+    REMIXAPI_STRUCT_TYPE_CONFIG_VARIABLE_RESOLVED_INFO        = 37,
+    REMIXAPI_STRUCT_TYPE_WORLD_ORIGIN_INFO                    = 38,
     // NOTE: if adding a new struct, register it in 'rtx_remix_specialization.inl'
     //       and only extend this enum by appending, never adjust the order of these 
     //       as that will break backwards compatibility.
+    //       Also, add ',' after the last entry so future diff-s won't touch unrelated lines
   } remixapi_StructType;
 
   typedef enum remixapi_ErrorCode {
@@ -176,6 +183,8 @@ extern "C" {
     REMIXAPI_ERROR_CODE_INDEX_OUT_OF_RANGE                = 12,
     // An output buffer is too small. The call reports the size it needs.
     REMIXAPI_ERROR_CODE_BUFFER_TOO_SMALL                  = 13,
+    // The runtime's current configuration does not support the call.
+    REMIXAPI_ERROR_CODE_NOT_SUPPORTED                     = 14,
     // Error codes that are encoded as HRESULT, i.e. returned from D3D9 functions.
     // Look MAKE_D3DHRESULT, but with _FACD3D=0x896, instead of D3D9's 0x876
     REMIXAPI_ERROR_CODE_HRESULT_NO_REQUIRED_GPU_FEATURES      = 0x88960001,
@@ -206,6 +215,12 @@ extern "C" {
     float z;
   } remixapi_Float3D;
 
+  typedef struct remixapi_Double3D {
+    double x;
+    double y;
+    double z;
+  } remixapi_Double3D;
+
   typedef struct remixapi_Float4D {
     float x;
     float y;
@@ -222,6 +237,7 @@ extern "C" {
   typedef struct remixapi_LightHandle_T* remixapi_LightHandle;
   typedef struct remixapi_TextureHandle_T* remixapi_TextureHandle;
   typedef struct remixapi_SceneInstanceHandle_T* remixapi_SceneInstanceHandle;
+  typedef struct remixapi_SceneLightHandle_T* remixapi_SceneLightHandle;
   typedef struct remixapi_ConfigLayerHandle_T* remixapi_ConfigLayerHandle;
 
   typedef const wchar_t* remixapi_Path;
@@ -233,9 +249,6 @@ extern "C" {
     void*               pNext;
     remixapi_HWND       hwnd;
     remixapi_Bool       disableSrgbConversionForOutput;
-    // If true, 'dxvk_GetExternalSwapchain' can be used to retrieve a raw VkImage,
-    // so the application can present it, for example by using OpenGL interop:
-    // converting VkImage to OpenGL, and presenting it via OpenGL.
     // Default: false. Use VkSwapchainKHR to present frame into HWND.
     remixapi_Bool       forceNoVkSwapchain;
     remixapi_Bool       editorModeEnabled;
@@ -257,62 +270,76 @@ extern "C" {
 
 
   typedef struct remixapi_MaterialInfoOpaqueEXT {
-    remixapi_StructType     sType;
-    void*                   pNext;
-    remixapi_TextureHandle  roughnessTexture;
-    remixapi_TextureHandle  metallicTexture;
-    float                   anisotropy;
-    remixapi_Float3D        albedoConstant;
-    float                   opacityConstant;
-    float                   roughnessConstant;
-    float                   metallicConstant;
-    remixapi_Bool           thinFilmThickness_hasvalue;
-    float                   thinFilmThickness_value;
-    remixapi_Bool           alphaIsThinFilmThickness;
-    remixapi_TextureHandle  heightTexture;
-    float                   displaceIn;
+    remixapi_StructType sType;
+    void*               pNext;
+    remixapi_TextureHandle roughnessTexture;
+    remixapi_TextureHandle metallicTexture;
+    float               anisotropy;
+    remixapi_Float3D    albedoConstant;
+    float               opacityConstant;
+    float               roughnessConstant;
+    float               metallicConstant;
+    remixapi_Bool       thinFilmThickness_hasvalue;
+    float               thinFilmThickness_value;
+    remixapi_Bool       alphaIsThinFilmThickness;
+    remixapi_TextureHandle heightTexture;
+    float               displaceIn;
     // If true, InstanceInfoBlendEXT is used as a source for alpha state
-    remixapi_Bool           useDrawCallAlphaState;
-    remixapi_Bool           blendType_hasvalue;
-    int                     blendType_value;
-    remixapi_Bool           invertedBlend;
-    int                     alphaTestType;
-    uint8_t                 alphaReferenceValue;
-    float                   displaceOut;
+    remixapi_Bool       useDrawCallAlphaState;
+    remixapi_Bool       blendType_hasvalue;
+    int                 blendType_value;
+    remixapi_Bool       invertedBlend;
+    int                 alphaTestType;
+    uint8_t             alphaReferenceValue;
+    float               displaceOut;
     remixapi_Bool       enableDlssControlMask;
     float               dlssControlMaskIntensity;
     float               dlssControlMaskToneStrength;
     float               dlssControlMaskStructuralStrength;
+
+    float               textureScrollRate;
+    float               textureScrollAngle;
+    remixapi_Bool       textureScale_hasvalue;
+    remixapi_Float2D    textureScale_value;
+    remixapi_Float2D    textureOffset;
+    float               textureRotation;
   } remixapi_MaterialInfoOpaqueEXT;
 
   // Valid only if remixapi_MaterialInfo contains remixapi_MaterialInfoOpaqueEXT in pNext chain
   typedef struct remixapi_MaterialInfoOpaqueSubsurfaceEXT {
-    remixapi_StructType     sType;
-    void*                   pNext;
-    remixapi_TextureHandle  subsurfaceTransmittanceTexture;
-    remixapi_TextureHandle  subsurfaceThicknessTexture;
-    remixapi_TextureHandle  subsurfaceSingleScatteringAlbedoTexture;
-    remixapi_Float3D        subsurfaceTransmittanceColor;
-    float                   subsurfaceMeasurementDistance;
-    remixapi_Float3D        subsurfaceSingleScatteringAlbedo;
-    float                   subsurfaceVolumetricAnisotropy;
-    remixapi_Bool           subsurfaceDiffusionProfile;
-    remixapi_Float3D        subsurfaceRadius;
-    float                   subsurfaceRadiusScale;
-    float                   subsurfaceMaxSampleRadius;
-    remixapi_TextureHandle  subsurfaceRadiusTexture;
+    remixapi_StructType sType;
+    void*               pNext;
+    remixapi_TextureHandle subsurfaceTransmittanceTexture;
+    remixapi_TextureHandle subsurfaceThicknessTexture;
+    remixapi_TextureHandle subsurfaceSingleScatteringAlbedoTexture;
+    remixapi_Float3D    subsurfaceTransmittanceColor;
+    float               subsurfaceMeasurementDistance;
+    remixapi_Float3D    subsurfaceSingleScatteringAlbedo;
+    float               subsurfaceVolumetricAnisotropy;
+    remixapi_Bool       subsurfaceDiffusionProfile;
+    remixapi_Float3D    subsurfaceRadius;
+    float               subsurfaceRadiusScale;
+    float               subsurfaceMaxSampleRadius;
+    remixapi_TextureHandle subsurfaceRadiusTexture;
   } remixapi_MaterialInfoOpaqueSubsurfaceEXT;
 
   typedef struct remixapi_MaterialInfoTranslucentEXT {
-    remixapi_StructType     sType;
-    void*                   pNext;
-    remixapi_TextureHandle  transmittanceTexture;
-    float                   refractiveIndex;
-    remixapi_Float3D        transmittanceColor;
-    float                   transmittanceMeasurementDistance;
-    remixapi_Bool           thinWallThickness_hasvalue;
-    float                   thinWallThickness_value;
-    remixapi_Bool           useDiffuseLayer;
+    remixapi_StructType sType;
+    void*               pNext;
+    remixapi_TextureHandle transmittanceTexture;
+    float               refractiveIndex;
+    remixapi_Float3D    transmittanceColor;
+    float               transmittanceMeasurementDistance;
+    remixapi_Bool       thinWallThickness_hasvalue;
+    float               thinWallThickness_value;
+    remixapi_Bool       useDiffuseLayer;
+
+    float               textureScrollRate;
+    float               textureScrollAngle;
+    remixapi_Bool       textureScale_hasvalue;
+    remixapi_Float2D    textureScale_value;
+    remixapi_Float2D    textureOffset;
+    float               textureRotation;
   } remixapi_MaterialInfoTranslucentEXT;
 
   typedef struct remixapi_MaterialInfoPortalEXT {
@@ -323,24 +350,25 @@ extern "C" {
   } remixapi_MaterialInfoPortalEXT;
 
   typedef struct remixapi_MaterialInfo {
-    remixapi_StructType     sType;
-    void*                   pNext;
-    uint64_t                hash;
-    remixapi_TextureHandle  albedoTexture;
-    remixapi_TextureHandle  normalTexture;
-    remixapi_TextureHandle  tangentTexture;
-    remixapi_TextureHandle  emissiveTexture;
-    float                   emissiveIntensity;
-    remixapi_Float3D        emissiveColorConstant;
-    uint8_t                 spriteSheetRow;
-    uint8_t                 spriteSheetCol;
-    uint8_t                 spriteSheetFps;
-    uint8_t                 filterMode;
-    uint8_t                 wrapModeU;
-    uint8_t                 wrapModeV;
+    remixapi_StructType sType;
+    void*               pNext;
+    uint64_t            hash;
+    remixapi_TextureHandle albedoTexture;
+    remixapi_TextureHandle normalTexture;
+    remixapi_TextureHandle tangentTexture;
+    remixapi_TextureHandle emissiveTexture;
+    float               emissiveIntensity;
+    remixapi_Float3D    emissiveColorConstant;
+    uint8_t             spriteSheetRow;
+    uint8_t             spriteSheetCol;
+    uint8_t             spriteSheetFps;
+    uint8_t             filterMode;
+    uint8_t             wrapModeU;
+    uint8_t             wrapModeV;
   } remixapi_MaterialInfo;
 
 
+  // While rtx.gpuResidentScene is enabled, 'hash' is ignored and Remix generates the handle.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_CreateMaterial)(
     const remixapi_MaterialInfo*  info,
     remixapi_MaterialHandle*      out_handle);
@@ -348,39 +376,46 @@ extern "C" {
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_DestroyMaterial)(
     remixapi_MaterialHandle       handle);
 
+  // Changes a material in place. Requires rtx.gpuResidentScene, see documentation/GpuResidentScene.md.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_UpdateMaterial)(
     remixapi_MaterialHandle       handle,
     const remixapi_MaterialInfo*  info);
 
-  typedef enum remixapi_TextureFormat {
-    REMIXAPI_TEXTURE_FORMAT_RGBA8_UNORM    = 0,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_RGBA8_SRGB     = 1,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_BGRA8_UNORM    = 2,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_BGRA8_SRGB     = 3,  // 4 bytes/pixel
-    REMIXAPI_TEXTURE_FORMAT_R8_UNORM       = 4,  // 1 byte/pixel  (roughness, metallic, height)
-    REMIXAPI_TEXTURE_FORMAT_RG8_UNORM      = 5,  // 2 bytes/pixel (normal XY)
-    REMIXAPI_TEXTURE_FORMAT_RGBA16_SFLOAT  = 6,  // 8 bytes/pixel (HDR half-float)
-    REMIXAPI_TEXTURE_FORMAT_RGBA32_SFLOAT  = 7,  // 16 bytes/pixel (HDR full-float)
-    REMIXAPI_TEXTURE_FORMAT_R32_SFLOAT     = 8,  // 4 bytes/pixel (single-channel float)
-  } remixapi_TextureFormat;
+  // Each value equals the matching VkFormat value. Zero is undefined and rejected.
+  typedef enum remixapi_ImageFormat {
+    REMIXAPI_IMAGE_FORMAT_UNDEFINED      = 0,
+    REMIXAPI_IMAGE_FORMAT_R8_UNORM       = 9,
+    REMIXAPI_IMAGE_FORMAT_RG8_UNORM      = 16,
+    REMIXAPI_IMAGE_FORMAT_RGBA8_UNORM    = 37,
+    REMIXAPI_IMAGE_FORMAT_RGBA8_SRGB     = 43,
+    REMIXAPI_IMAGE_FORMAT_BGRA8_UNORM    = 44,
+    REMIXAPI_IMAGE_FORMAT_BGRA8_SRGB     = 50,
+    REMIXAPI_IMAGE_FORMAT_RGBA16_SFLOAT  = 97,
+    REMIXAPI_IMAGE_FORMAT_R32_SFLOAT     = 100,
+    REMIXAPI_IMAGE_FORMAT_RGBA32_SFLOAT  = 109,
+  } remixapi_ImageFormat;
 
-  // Describes how the texture will be used, affecting mip generation, encoding conversion,
-  // and sampling behavior. Format (SRGB vs UNORM etc.) controls bit interpretation;
-  // purpose controls processing semantics.
+  // Sets how Remix converts the pixels and generates the mips.
+  // The format alone decides how the bits are read, for example whether sRGB values are decoded.
   typedef enum remixapi_TexturePurpose {
-    // Color/albedo/emissive: standard linear mip filtering
+    // Albedo and emissive colors, whose mips average the texels.
     REMIXAPI_TEXTURE_PURPOSE_COLOR       = 0,
-    // Linear data (roughness, metallic, opacity): linear mip filtering, no sRGB
+    // Linear values, such as roughness, metallic and opacity. Select a format without sRGB for them.
     REMIXAPI_TEXTURE_PURPOSE_DATA        = 1,
-    // Normal map in DirectX convention (Y+ points down): converted to octahedral internally
+    // A normal map whose Y points down, as in DirectX. Remix converts it to the octahedral encoding.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_DX   = 2,
-    // Normal map in OpenGL convention (Y+ points up): converted to octahedral internally
+    // A normal map whose Y points up, as in OpenGL. Remix converts it to the octahedral encoding.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_OGL  = 3,
-    // Normal map already in octahedral encoding (2-channel): used as-is
+    // A normal map in the two-channel octahedral encoding, which Remix uses as it is.
     REMIXAPI_TEXTURE_PURPOSE_NORMAL_OTH  = 4,
-    // Height/displacement map: mip levels store max values for hierarchical POM raymarching
+    // A height map for parallax occlusion mapping. Each mip keeps the highest value of its 2x2 block.
     REMIXAPI_TEXTURE_PURPOSE_HEIGHTMAP   = 5,
   } remixapi_TexturePurpose;
+
+  typedef enum remixapi_TextureFromMemoryFlagBit {
+    REMIXAPI_TEXTURE_FROM_MEMORY_BIT_NO_MIPMAPS = 1 << 0,
+  } remixapi_TextureFromMemoryFlagBit;
+  typedef uint32_t remixapi_TextureFromMemoryFlags;
 
   typedef struct remixapi_TextureFromMemoryInfo {
     remixapi_StructType      sType;
@@ -389,13 +424,14 @@ extern "C" {
     const uint8_t*           pixelData;
     uint32_t                 width;
     uint32_t                 height;
-    remixapi_TextureFormat   format;
-    remixapi_TexturePurpose  purpose;  // How to process mips and sample this texture
+    remixapi_ImageFormat     format;
+    remixapi_TexturePurpose  purpose;
+    uint32_t                 rowPitch;
+    remixapi_TextureFromMemoryFlags flags;
   } remixapi_TextureFromMemoryInfo;
 
-  // A single sub-region patch applied to a target texture's mip 0. Pixel
-  // data must be in the destination texture's format (no conversion is
-  // performed at upload time; see remixapi_UpdateTextureFromMemory).
+  // Describes a rectangle in mip level zero. A zero rowPitch means tightly packed rows.
+  // The format must match the destination image.
   typedef struct remixapi_TexturePatch {
     uint32_t dstX;
     uint32_t dstY;
@@ -403,23 +439,16 @@ extern "C" {
     uint32_t height;
     const uint8_t* pixelData;
     uint32_t rowPitch;
-    remixapi_TextureFormat format;
+    remixapi_ImageFormat format;
   } remixapi_TexturePatch;
 
-  // A batch entry groups one or more patches targeting the same texture.
-  // The runtime applies all patches in an entry, then regenerates the mip
-  // chain for that texture (scoped to the union of patch rects to keep
-  // cost proportional to changed pixels, not texture size).
+  // Patches run in order. Remix regenerates affected mips once per entry.
   typedef struct remixapi_TextureBatchEntry {
     remixapi_TextureHandle        handle;
     uint32_t                      patchCount;
     const remixapi_TexturePatch*  patches;
   } remixapi_TextureBatchEntry;
 
-  // Multi-handle batch info. A single remixapi_UpdateTextureFromMemory call
-  // can target any number of textures by supplying multiple entries; this
-  // amortizes API-crossing cost and lets the runtime coalesce work for
-  // callers that update several related atlases per frame.
   typedef struct remixapi_TexturePatchInfo {
     remixapi_StructType                sType;
     void*                              pNext;
@@ -427,27 +456,38 @@ extern "C" {
     const remixapi_TextureBatchEntry*  entries;
   } remixapi_TexturePatchInfo;
 
+  // Copies all pixels before returning. Only memory textures without normal map conversion accept patches.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_UpdateTextureFromMemory)(
+    const remixapi_TexturePatchInfo* info);
+
+  // Copies the pixels and returns 'hash' as the texture handle. By default, Remix generates all mip levels.
+  // 'pixelData' holds 'height' rows of 'width' pixels, which start 'rowPitch' bytes apart.
+  // Each successful call needs its own DestroyTexture call.
+  // Handles share one value space with CreateTextureFromFile. A 'hash' that is already a handle replaces its texture.
+  // Returns REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS for the arguments that RemixSDK.md rejects under Resources, Texture.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_CreateTextureFromMemory)(
     const remixapi_TextureFromMemoryInfo* info,
     remixapi_TextureHandle*               out_handle);
 
+  // Loads an image file and returns its handle. Each successful call needs its own DestroyTexture call.
+  // Returns REMIXAPI_ERROR_CODE_GENERAL_FAILURE when the file is missing or the GPU cannot sample its format.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_CreateTextureFromFile)(
-    remixapi_Path                         filePath,
-    remixapi_TextureHandle*               out_handle);
+    remixapi_Path                 filePath,
+    remixapi_TextureHandle*       out_handle);
 
+  // Releases one CreateTextureFromFile or CreateTextureFromMemory call for the handle. The texture is removed with the last release.
+  // Materials and lights that were created before keep the texture they looked up.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_DestroyTexture)(
-    remixapi_TextureHandle                handle);
-
-  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_UpdateTextureFromMemory)(
-    const remixapi_TexturePatchInfo* info);
+    remixapi_TextureHandle        handle);
 
   typedef struct remixapi_HardcodedVertex {
     float    position[3];
     float    normal[3];
     float    texcoord[2];
     uint32_t color;
-    // Optional texture atlas region for UV wrapping: min.u, min.v, max.u, max.v as IEEE 754 half-floats.
-    // Enabled if remixapi_MeshInfoSurfaceTriangles sets REMIXAPI_MESH_INFO_SURFACE_TRIANGLES_BIT_TEXCOORD_BOUNDS.
+    // Holds a texture atlas region as IEEE 754 half-floats, in the order min.u, min.v, max.u, max.v.
+    // It is read only for surfaces that set REMIXAPI_MESH_INFO_SURFACE_TRIANGLES_BIT_TEXCOORD_BOUNDS.
+    // With rtx.materials.enableUvBoundsLooping, texture coordinates wrap within the region.
     uint16_t texcoordBounds[4];
     uint32_t _pad0;
     uint32_t _pad1;
@@ -488,11 +528,14 @@ extern "C" {
   typedef struct remixapi_MeshInfo {
     remixapi_StructType                      sType;
     void*                                    pNext;
-    uint64_t                                 hash; // deprecated: 'CreateMesh' generates a unique remixapi_MeshHandle independent of the 'hash'
+    // Deprecated. CreateMesh ignores it.
+    uint64_t                                 hash;
     const remixapi_MeshInfoSurfaceTriangles* surfaces_values;
     uint32_t                                 surfaces_count;
   } remixapi_MeshInfo;
 
+  // Remix generates the handle and ignores 'hash'.
+  // Returns REMIXAPI_ERROR_CODE_INVALID_ARGUMENTS for a mesh without surfaces.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_CreateMesh)(
     const remixapi_MeshInfo*  info,
     remixapi_MeshHandle*      out_handle);
@@ -540,6 +583,68 @@ extern "C" {
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SetCameraMediumMaterial)(
     const remixapi_CameraMediumInfo* info);
 
+  // Sets the world origin, in the application's own world space. The origin starts at zero.
+  // Every position and transform in a later call is relative to it: camera positions and matrices,
+  // instance transforms, and light positions and transforms.
+  // An application far from its world's zero keeps the values it submits small this way,
+  // so they stay precise as 32-bit floats.
+  //
+  // Everything submitted before the call stays where it is in the world.
+  // The runtime moves retained instances, lights, the camera, and its own temporal history
+  // by the difference between the old and the new origin, so the application resubmits nothing.
+  // Setting the current origin again does nothing.
+  // A change costs the runtime a pass over the scene, so move the origin rarely,
+  // for example once the camera has travelled a few hundred units from it.
+  //
+  // Returns INVALID_ARGUMENTS for a NULL info, a wrong sType, or a coordinate that is not finite.
+  // Returns NOT_SUPPORTED for a change while rtx.gpuResidentScene is off.
+  typedef struct remixapi_WorldOriginInfo {
+    remixapi_StructType       sType;
+    // Reserved for extension structs. None exist yet, and the runtime ignores the chain.
+    void*                     pNext;
+    remixapi_Double3D         origin;
+  } remixapi_WorldOriginInfo;
+  REMIXAPI_HELPER remixapi_WorldOriginInfo remixapi_WorldOriginInfo_init() {
+    remixapi_WorldOriginInfo info = { (remixapi_StructType)0 };
+    info.sType = REMIXAPI_STRUCT_TYPE_WORLD_ORIGIN_INFO;
+    info.pNext = NULL;
+    info.origin.x = 0.0;
+    info.origin.y = 0.0;
+    info.origin.z = 0.0;
+    return info;
+  }
+
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SetWorldOrigin)(
+    const remixapi_WorldOriginInfo* info);
+
+
+  // GPU water simulation with parallax-rendered waves on water-tagged surfaces. See rtx.waterSim.* options
+  typedef struct remixapi_WaterSimInfo {
+    remixapi_StructType       sType;
+    void*                     pNext;
+    remixapi_Bool             clearAllDisturbances; // Reset the water simulation plane to flat and drop all disturbance requests
+  } remixapi_WaterSimInfo;
+
+  // Set the game state for the water simulation. Call on state changes (e.g. on a level load start).
+  // Has no effect while rtx.gpuResidentScene is enabled.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SetWaterSim)(
+    const remixapi_WaterSimInfo* info);
+
+  // A round dent pressed into the simulated water plane; spreads out as waves.
+  typedef struct remixapi_WaterDisturbanceInfo {
+    remixapi_StructType       sType;
+    void*                     pNext;
+    remixapi_Float3D          position;
+    float                     radius;   // Radius of the dent in game units
+    float                     strength; // Depth of the dent in game units, a negative depth raises the surface
+  } remixapi_WaterDisturbanceInfo;
+
+  // Queues a disturbance for the water simulation plane.
+  // Has no effect while rtx.gpuResidentScene is enabled.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_AddWaterDisturbance)(
+    const remixapi_WaterDisturbanceInfo* info);
+
+
 
 #define REMIXAPI_INSTANCE_INFO_MAX_BONES_COUNT 256
 
@@ -582,6 +687,14 @@ extern "C" {
     uint32_t                       objectPickingValue;
   } remixapi_InstanceInfoObjectPickingEXT;
 
+  typedef struct remixapi_InstanceInfoParticleObjectPickingEXT {
+    remixapi_StructType            sType;
+    void*                         pNext;
+    // Overrides picking for generated particles without changing their emitter mesh's picking value.
+    // When absent, generated particles use remixapi_InstanceInfoObjectPickingEXT::objectPickingValue.
+    uint32_t                      objectPickingValue;
+  } remixapi_InstanceInfoParticleObjectPickingEXT;
+
   typedef enum remixapi_InstanceCategoryBit {
     REMIXAPI_INSTANCE_CATEGORY_BIT_WORLD_UI                  = 1 << 0,
     REMIXAPI_INSTANCE_CATEGORY_BIT_WORLD_MATTE               = 1 << 1,
@@ -611,6 +724,7 @@ extern "C" {
     REMIXAPI_INSTANCE_CATEGORY_BIT_SMOOTH_NORMALS            = 1 << 24,
     REMIXAPI_INSTANCE_CATEGORY_BIT_HAIR_CARDS                = 1 << 25,
     REMIXAPI_INSTANCE_CATEGORY_BIT_VIEW_MODEL                = 1 << 26,
+    REMIXAPI_INSTANCE_CATEGORY_BIT_SLUDGE                    = 1 << 27,
   } remixapi_InstanceCategoryBit;
 
   typedef uint32_t remixapi_InstanceCategoryFlags;
@@ -682,6 +796,48 @@ extern "C" {
     uint8_t             randomFlipAxis;
   } remixapi_InstanceInfoParticleSystemEXT;
 
+  typedef enum remixapi_ParticleSpawnDistribution {
+    REMIXAPI_PARTICLE_SPAWN_DISTRIBUTION_BY_TRIANGLE = 0,
+    REMIXAPI_PARTICLE_SPAWN_DISTRIBUTION_BY_SURFACE_AREA = 1,
+  } remixapi_ParticleSpawnDistribution;
+
+  // Extends InstanceInfo alongside its particle system extension.
+  // Omitting this extension preserves equal probability per emitter triangle.
+  typedef struct remixapi_InstanceInfoParticleSpawnDistributionEXT {
+    remixapi_StructType sType;
+    void* pNext;
+    remixapi_ParticleSpawnDistribution spawnDistribution;
+  } remixapi_InstanceInfoParticleSpawnDistributionEXT;
+  // Bounds are in internal render-resolution pixels, before upscaling.
+  typedef struct remixapi_InstanceInfoParticleScreenSizeEXT {
+    remixapi_StructType sType;
+    void* pNext;
+    float minScreenSize;
+    float maxScreenSize;
+    float screenSizeCoverage;
+  } remixapi_InstanceInfoParticleScreenSizeEXT;
+
+  typedef enum remixapi_ParticleSpawnMaskSource {
+    REMIXAPI_PARTICLE_SPAWN_MASK_SOURCE_OFF = 0,
+    REMIXAPI_PARTICLE_SPAWN_MASK_SOURCE_ALPHA = 1,
+    REMIXAPI_PARTICLE_SPAWN_MASK_SOURCE_LUMINANCE = 2,
+    REMIXAPI_PARTICLE_SPAWN_MASK_SOURCE_ALPHA_TIMES_LUMINANCE = 3,
+  } remixapi_ParticleSpawnMaskSource;
+
+  typedef enum remixapi_ParticleSpawnMaskResponse {
+    REMIXAPI_PARTICLE_SPAWN_MASK_RESPONSE_GRAYSCALE = 0,
+    REMIXAPI_PARTICLE_SPAWN_MASK_RESPONSE_CUTOUT = 1,
+  } remixapi_ParticleSpawnMaskResponse;
+
+  // Evaluates one source-material mask sample per candidate birth. Rejection reduces the birth rate.
+  typedef struct remixapi_InstanceInfoParticleSpawnMaskEXT {
+    remixapi_StructType sType;
+    void* pNext;
+    remixapi_ParticleSpawnMaskSource maskSource;
+    remixapi_ParticleSpawnMaskResponse maskResponse;
+    float maskThreshold;
+  } remixapi_InstanceInfoParticleSpawnMaskEXT;
+
   typedef struct remixapi_InstanceInfoGpuInstancingEXT {
     remixapi_StructType       sType;
     void*                     pNext;
@@ -701,21 +857,21 @@ extern "C" {
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_DrawInstance)(
     const remixapi_InstanceInfo* info);
 
-
-  // Add a retained instance to the scene. The instance will be rendered until explicitly removed by 'SceneInstanceRemove'.
-  // This avoids the overhead of calling 'DrawInstance' every frame for many objects.
+  // Adds an instance that stays in the scene until 'SceneInstanceRemove' removes it,
+  // so it does not have to be drawn with 'DrawInstance' every frame.
+  // See documentation/GpuResidentScene.md for rtx.gpuResidentScene, which keeps the instance on the GPU.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneInstanceAdd)(
-    const remixapi_InstanceInfo* info,
+    const remixapi_InstanceInfo*  info,
     remixapi_SceneInstanceHandle* out_handle);
 
-  // Update the info for a previously added retained instance (by 'SceneInstanceAdd').
+  // Replaces the info of an instance added by 'SceneInstanceAdd'.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneInstanceUpdate)(
-    remixapi_SceneInstanceHandle handle,
-    const remixapi_InstanceInfo* info);
+    remixapi_SceneInstanceHandle  handle,
+    const remixapi_InstanceInfo*  info);
 
-  // Remove a retained instance from the scene.
+  // Removes an instance added by 'SceneInstanceAdd'.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneInstanceRemove)(
-    remixapi_SceneInstanceHandle handle);
+    remixapi_SceneInstanceHandle  handle);
 
   typedef struct remixapi_LightInfoLightShaping {
     // The direction the Light Shaping is pointing in. Must be normalized.
@@ -843,6 +999,23 @@ extern "C" {
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_DrawLightInstance)(
     remixapi_LightHandle      lightHandle);
 
+  // Add a retained light to the scene. The light is lit until explicitly removed by 'SceneLightRemove'.
+  // This avoids the overhead of calling 'DrawLightInstance' every frame. 'info->hash' is not used.
+  // Dome lights are not supported, use 'CreateLight' and 'DrawLightInstance' for them.
+  // The light belongs to the registered device. Registering a device makes the handles of earlier lights invalid.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneLightAdd)(
+    const remixapi_LightInfo*     info,
+    remixapi_SceneLightHandle*    out_handle);
+
+  // Update the info for a previously added retained light (by 'SceneLightAdd').
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneLightUpdate)(
+    remixapi_SceneLightHandle     handle,
+    const remixapi_LightInfo*     info);
+
+  // Remove a retained light from the scene.
+  typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SceneLightRemove)(
+    remixapi_SceneLightHandle     handle);
+
 
   // Writes an RtxOption value to the User Settings layer.
   // An option the runtime never saves, such as rtx.showUI, is written to the Derived Settings layer instead,
@@ -909,47 +1082,24 @@ extern "C" {
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_GetConfigVariableResolved)(
     remixapi_ConfigVariableResolvedInfo* inout_info);
 
-
-  // Config-layer functions require a successful Startup call. With otherwise
-  // valid arguments, calls made before Startup return
-  // REMIXAPI_ERROR_CODE_REMIX_DEVICE_WAS_NOT_REGISTERED. They may be called
-  // from any application thread; AcquireConfigLayer waits for its CS operation,
-  // while blend and release requests are enqueued in call order.
-  //
-  // Acquires (or references, if already acquired at the same priority and
-  // path) a conf-file option layer. Absolute paths are recommended; relative
-  // paths resolve against the process working directory. When no matching
-  // layer is cached, the conf is parsed synchronously: missing or unreadable
-  // files fail, while files containing no options acquire as no-op layers.
-  // Repeated acquires return the cached handle without reading the file and
-  // must be balanced by an equal number of releases.
-  // 'priority' and 'blendThreshold' must be finite. Priority orders layers and
-  // is clamped to the dynamic range; blendThreshold is clamped to [0,1] and is
-  // the initial threshold for non-float options. A newly created layer starts
-  // disabled at strength 0. See documentation/RemixConfig.md for ordering and blending details.
+  // Loads a conf file as an option layer and returns its handle. Each successful call needs one ReleaseConfigLayer call.
+  // Returns REMIXAPI_ERROR_CODE_GENERAL_FAILURE when the file is missing or unreadable.
+  // See "Runtime Control Through the Remix API" in documentation/RemixConfig.md.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_AcquireConfigLayer)(
     const char*                 path,
     float                       priority,
     float                       blendThreshold,
     remixapi_ConfigLayerHandle* out_handle);
 
-  // Requests the layer's blend strength and non-float blend threshold. Both
-  // values must be finite and are clamped to [0,1]. Float/vector options LERP
-  // by strength; other option types switch when strength reaches threshold.
-  // Requests resolve with option updates and persist until changed. If this is
-  // called multiple times for one layer between resolves, the maximum strength
-  // and minimum threshold are used.
+  // Sets the layer's blend strength and threshold. See documentation/RemixConfig.md.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_SetConfigLayerBlending)(
     remixapi_ConfigLayerHandle  handle,
     float                       strength,
     float                       blendThreshold);
 
-  // Releases one reference. At zero references the layer is removed and
-  // affected options re-resolve without it during the next option resolution.
-  // The handle must not be used after the final release.
+  // Releases one reference. The handle must not be used after its final release.
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_ReleaseConfigLayer)(
     remixapi_ConfigLayerHandle  handle);
-
 
 
   typedef enum remixapi_SubmitInteropFlagBit {
@@ -1040,6 +1190,12 @@ extern "C" {
     REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_NORMALS = 2,
     REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_OBJECT_PICKING = 3,
     REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_GUI = 4,
+    // RGBA32F raw AOVs, allocated on Hydra request or with rtx.enableRawAovOutputs.
+    REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_WORLD_POSITION_RAW = 5,
+    REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_TEXCOORDS_RAW      = 6,
+    REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_NORMAL_F32         = 7,
+    // R32_SFLOAT coverage, allocated on Hydra request or with rtx.enableCoverageAov.
+    REMIXAPI_DXVK_COPY_RENDERING_OUTPUT_TYPE_COVERAGE           = 8,
   } remixapi_dxvk_CopyRenderingOutputType;
 
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_dxvk_CopyRenderingOutput)(
@@ -1087,13 +1243,13 @@ extern "C" {
     uint64_t  allocationSize;             // interop image memory byte size
     int32_t   width;                      // interop image width
     int32_t   height;                     // interop image height
-    remixapi_TextureFormat interopImageFormat; // format of the interop image, translate to user app API
+    remixapi_ImageFormat interopImageFormat; // format of the interop image, translate to user app API
 
     uint64_t  depthImageMemory_Handle;    // Win32 HANDLE for read-only primary depth, or 0 if unavailable
     uint64_t  depthAllocationSize;        // depth image memory byte size
     int32_t   depthWidth;                 // primary depth width (may differ from color)
     int32_t   depthHeight;                // primary depth height (may differ from color)
-    remixapi_TextureFormat interopDepthImageFormat; // single-channel projected depth format
+    remixapi_ImageFormat interopDepthImageFormat; // single-channel projected depth format
   } remixapi_dxvk_InteropInfo;
 
   typedef remixapi_ErrorCode(REMIXAPI_PTR* PFN_remixapi_dxvk_GetInteropInfo)(remixapi_dxvk_InteropInfo* out_info);
@@ -1105,8 +1261,9 @@ extern "C" {
     uint64_t            version;
   } remixapi_InitializeLibraryInfo;
 
-  // NOTE: If adding a new function, append at the end of the struct.
-  //       Reordering breaks backwards compatibility.
+  // NOTE: If adding a new function, append at the end of the struct and bump REMIXAPI_VERSION_PATCH.
+  //       Never insert, reorder, remove or reuse a slot: a client only knows the prefix of the struct
+  //       that existed at its own version, and the runtime writes only that prefix.
   typedef struct remixapi_Interface {
     PFN_remixapi_Shutdown           Shutdown;
     PFN_remixapi_CreateMaterial     CreateMaterial;
@@ -1131,31 +1288,39 @@ extern "C" {
     PFN_remixapi_pick_RequestObjectPicking  pick_RequestObjectPicking;
     PFN_remixapi_pick_HighlightObjects      pick_HighlightObjects;
 
-    PFN_remixapi_Startup                    Startup;
-    PFN_remixapi_Present                    Present;
-
-    PFN_remixapi_CreateTextureFromMemory    CreateTextureFromMemory;
-    PFN_remixapi_CreateTextureFromFile      CreateTextureFromFile;
-    PFN_remixapi_DestroyTexture             DestroyTexture;
+    PFN_remixapi_Startup            Startup;
+    PFN_remixapi_Present            Present;
 
     PFN_remixapi_SetCameraMediumMaterial SetCameraMediumMaterial;
-    PFN_remixapi_UpdateTextureFromMemory UpdateTextureFromMemory;
 
-    PFN_remixapi_dxvk_GetInteropInfo        dxvk_GetInteropInfo;
-    PFN_remixapi_Submit                     Submit;
+    PFN_remixapi_SetWaterSim             SetWaterSim;
+    PFN_remixapi_AddWaterDisturbance     AddWaterDisturbance;
+    PFN_remixapi_SceneInstanceAdd    SceneInstanceAdd;
+    PFN_remixapi_SceneInstanceUpdate SceneInstanceUpdate;
+    PFN_remixapi_SceneInstanceRemove SceneInstanceRemove;
+    PFN_remixapi_UpdateMaterial      UpdateMaterial;
+    PFN_remixapi_SceneLightAdd      SceneLightAdd;
+    PFN_remixapi_SceneLightUpdate   SceneLightUpdate;
+    PFN_remixapi_SceneLightRemove   SceneLightRemove;
+    PFN_remixapi_CreateTextureFromFile      CreateTextureFromFile;
+    PFN_remixapi_DestroyTexture             DestroyTexture;
 
     PFN_remixapi_AcquireConfigLayer     AcquireConfigLayer;
     PFN_remixapi_SetConfigLayerBlending SetConfigLayerBlending;
     PFN_remixapi_ReleaseConfigLayer     ReleaseConfigLayer;
 
-    PFN_remixapi_SceneInstanceAdd           SceneInstanceAdd;
-    PFN_remixapi_SceneInstanceUpdate        SceneInstanceUpdate;
-    PFN_remixapi_SceneInstanceRemove        SceneInstanceRemove;
-    PFN_remixapi_UpdateMaterial             UpdateMaterial;
+    PFN_remixapi_CreateTextureFromMemory    CreateTextureFromMemory;
+    PFN_remixapi_UpdateTextureFromMemory    UpdateTextureFromMemory;
 
+    // Minecraft extensions follow the functions shared with main.
+    PFN_remixapi_dxvk_GetInteropInfo        dxvk_GetInteropInfo;
+    PFN_remixapi_Submit                     Submit;
     PFN_remixapi_GetConfigVariableResolved  GetConfigVariableResolved;
+    PFN_remixapi_SetWorldOrigin             SetWorldOrigin;
   } remixapi_Interface;
 
+  // NOTE: Zero-initialize out_result before the call. A runtime older than this header writes
+  //       only the functions it knows, so the newer ones stay null only if they start null.
   REMIXAPI remixapi_ErrorCode REMIXAPI_CALL remixapi_InitializeLibrary(
     const remixapi_InitializeLibraryInfo* info,
     remixapi_Interface*                   out_result);
@@ -1165,7 +1330,7 @@ extern "C" {
     remixapi_Interface*                   out_result);
 
 #ifndef REMIX_WINAPI_NO_LIBRARY_LOADER
-  REMIXAPI_INLINE remixapi_ErrorCode REMIXAPI_CALL remixapi_lib_loadRemixDllAndInitialize(
+  inline remixapi_ErrorCode REMIXAPI_CALL remixapi_lib_loadRemixDllAndInitialize(
     const wchar_t*      remixD3D9DllPath,
     remixapi_Interface* out_remixInterface,
     remixapi_HMODULE*   out_remixDll

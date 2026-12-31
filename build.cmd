@@ -74,7 +74,7 @@ cl /nologo /O2 /Zi /LD /EHsc /std:c++17 ^
    /Fe"%SCRIPT_DIR%bin\remixbridge.dll" ^
    /Fo"%SCRIPT_DIR%build\\" ^
    /Fd"%SCRIPT_DIR%build\remixbridge.pdb" ^
-   /link /nologo /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF dbghelp.lib opengl32.lib user32.lib gdi32.lib
+   /link /nologo /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF dbghelp.lib opengl32.lib
 
 if exist "%SCRIPT_DIR%bin\remixbridge.ilk" del /q "%SCRIPT_DIR%bin\remixbridge.ilk"
 
